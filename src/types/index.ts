@@ -89,6 +89,8 @@ export interface Exercicio {
   bloco_tipo?: 'preparo' | 'carga'
   /** legado: mobilidade / ativacao / treino */
   secao?: string
+  /** Tipo para a sobrecarga progressiva; sem ele, vale o reconhecimento pelo nome */
+  categoria?: 'composto_inferior' | 'composto_superior' | 'isolado'
 }
 
 export interface Treino {

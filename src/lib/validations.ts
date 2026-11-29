@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { classificarExercicio } from '@/lib/sobrecarga'
 
 export const loginSchema = z.object({
   email: z.string().email('E-mail inválido'),
@@ -92,6 +93,7 @@ export const exercicioSchema = z.object({
   reps: z.string().min(1, 'Informe as repetições'),
   carga: z.string().optional(),
   observacoes: z.string().optional(),
+  categoria: z.enum(['composto_inferior', 'composto_superior', 'isolado']).or(z.literal('')).optional(),
 })
 
 export const blocoSchema = z.object({
@@ -99,6 +101,19 @@ export const blocoSchema = z.object({
   titulo: z.string().trim().min(1, 'Dê um título ao bloco').max(40),
   tipo: z.enum(['preparo', 'carga']),
   exercicios: z.array(exercicioSchema),
+}).superRefine((b, ctx) => {
+  // Em bloco com carga, se o nome não deixa claro o tipo, o profissional precisa escolher
+  // (senão a sobrecarga progressiva não tem como saber se a meta é 2% ou 5%).
+  if (b.tipo !== 'carga') return
+  b.exercicios.forEach((ex, i) => {
+    if (!ex.categoria && ex.nome.trim().length >= 2 && classificarExercicio(ex.nome) === null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['exercicios', i, 'categoria'],
+        message: 'Não reconheci o tipo pelo nome. Escolha para calcular a progressão.',
+      })
+    }
+  })
 })
 
 export const treinoSchema = z.object({

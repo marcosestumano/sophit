@@ -13,6 +13,7 @@ import { PlanoAnualAdmin } from '@/components/admin/PlanoAnualAdmin'
 import { sortTreinos } from '@/lib/utils'
 import { DietaAdmin } from '@/components/dieta/DietaAdmin'
 import { CardioAdmin } from '@/components/cardio/CardioAdmin'
+import { SobrecargaAdmin } from '@/components/admin/SobrecargaAdmin'
 
 export default async function UserProfilePage({ params }: { params: { id: string } }) {
   const supabase = createClient()
@@ -70,6 +71,9 @@ export default async function UserProfilePage({ params }: { params: { id: string
 
       {/* Treinos — planejamento mês a mês + evolução anual */}
       <PlanoAnualAdmin userId={params.id} treinos={sortTreinos((treinos ?? []) as any[])} />
+
+      {/* Sobrecarga progressiva — volume, meta de carga e platô por exercício */}
+      <SobrecargaAdmin userId={params.id} treinos={(treinos ?? []) as any[]} />
 
       {/* Dieta e Cardio */}
       <DietaAdmin userId={params.id} />

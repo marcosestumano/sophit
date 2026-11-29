@@ -5,10 +5,13 @@ import {
   useController, useFieldArray, useWatch,
   type Control, type UseFormRegister, type FieldErrors,
 } from 'react-hook-form'
-import { Plus, Trash2, GripVertical, ChevronDown, ChevronUp, ArrowUp, ArrowDown, Dumbbell, CheckSquare } from 'lucide-react'
+import { Plus, Trash2, GripVertical, ChevronDown, ChevronUp, ArrowUp, ArrowDown, Dumbbell, CheckSquare, AlertTriangle } from 'lucide-react'
 import type { TreinoFormData } from '@/lib/validations'
 import { novoBloco, novoExercicio, numeroBloco, SUGESTOES_BLOCO, type TipoBloco } from '@/lib/secoes'
 import { cn } from '@/lib/utils'
+import { classificarExercicio, NOME_CATEGORIA, TAXAS, CATEGORIAS } from '@/lib/sobrecarga'
+
+const pctTaxa = (v: number) => `${Math.round(v * 100)}%`
 
 interface Props {
   control: Control<TreinoFormData>
@@ -159,6 +162,8 @@ function BlocoEditor({ control, register, errors, bi, total, onRemove, onMove }:
           const v = valores[index]
           const isOver = dragOver === index && dragActive !== null && dragActive !== index
           const errEx = errBloco?.exercicios?.[index]
+          const auto = tipo === 'carga' ? classificarExercicio(v?.nome ?? '') : null
+          const semTipo = tipo === 'carga' && !v?.categoria && !auto && (v?.nome ?? '').trim().length >= 2
 
           return (
             <div key={id}
@@ -184,6 +189,11 @@ function BlocoEditor({ control, register, errors, bi, total, onRemove, onMove }:
                   {!expandido && v && (
                     <span className="ml-2 text-xs font-normal text-muted-foreground">
                       {v.series}×{v.reps}{tipo === 'carga' && v.carga ? ` · ${v.carga}` : ''}
+                    </span>
+                  )}
+                  {!expandido && semTipo && (
+                    <span className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="h-3 w-3" aria-hidden /> definir tipo
                     </span>
                   )}
                 </button>
@@ -228,6 +238,29 @@ function BlocoEditor({ control, register, errors, bi, total, onRemove, onMove }:
                     <input {...register(`blocos.${bi}.exercicios.${index}.observacoes`)}
                       placeholder={tipo === 'carga' ? 'Ex: Pausa 90s' : 'Ex: cada lado, sem pressa'} className="input-base" />
                   </div>
+                  {tipo === 'carga' && (
+                    <div className="col-span-2">
+                      <label className="form-label text-xs" htmlFor={`cat-${bi}-${index}`}>Tipo para progressão de carga</label>
+                      <select id={`cat-${bi}-${index}`} {...register(`blocos.${bi}.exercicios.${index}.categoria`)}
+                        className={cn('input-base', semTipo && 'border-amber-500')} aria-invalid={!!errEx?.categoria}>
+                        <option value="">
+                          {auto ? `Automático: ${NOME_CATEGORIA[auto]} (${pctTaxa(TAXAS[auto])})` : 'Escolha o tipo…'}
+                        </option>
+                        {CATEGORIAS.map(c => (
+                          <option key={c} value={c}>{NOME_CATEGORIA[c]} — {pctTaxa(TAXAS[c])} por sessão</option>
+                        ))}
+                      </select>
+                      {errEx?.categoria ? (
+                        <p className="form-error">{errEx.categoria.message}</p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {auto && !v?.categoria
+                            ? 'Reconhecido pelo nome. Troque se não for o caso.'
+                            : 'Composto inferior: agachamento, leg press, terra… Superior: supino, remada, puxada… Isolador: um só grupo muscular.'}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
