@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { ChevronLeft, ChevronRight, Loader2, TrendingUp, TrendingDown, Minus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { evolucaoAnual, mesKey, MESES, MESES_CURTOS, type RegistroCarga, type TreinoMensal } from '@/lib/periodizacao'
@@ -73,10 +72,6 @@ export function EvolucaoAnual({ userId, treinos, ano: anoControlado, variante = 
 
   const ev = useMemo(() => evolucaoAnual(registros, treinos, ano, diasPreparo), [registros, treinos, ano, diasPreparo])
   const card = variante === 'aluno' ? 'app-card' : 'rounded-xl border border-border'
-  const chartData = ev.meses.map(m => ({
-    mes: MESES_CURTOS[m.mes - 1], nome: MESES[m.mes - 1], dias: m.diasTreinados,
-    treinos: m.treinosNoPlano, atual: m.key === hoje,
-  }))
   const temDados = registros.length > 0
 
   return (
@@ -108,26 +103,14 @@ export function EvolucaoAnual({ userId, treinos, ano: anoControlado, variante = 
           rotulo="exercícios com carga maior" />
       </div>
 
-      {/* Dias treinados por mês */}
+      {/* Calendário de dias treinados */}
       <div className={cn(card, 'p-4')}>
-        <p className="text-sm font-medium text-foreground">Dias treinados por mês</p>
+        <p className="text-sm font-medium text-foreground">Dias treinados</p>
         <p className="text-xs text-muted-foreground mb-3">Dias com carga registrada ou bloco marcado como feito</p>
         {carregando ? (
-          <div className="h-[180px] flex items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+          <div className="h-[280px] flex items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
         ) : (
-          <ResponsiveContainer width="100%" height={180}>
-            <BarChart data={chartData} margin={{ top: 4, right: 0, left: 0, bottom: 0 }} barCategoryGap="22%">
-              <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border" />
-              <XAxis dataKey="mes" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} interval={0} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} width={28} />
-              <Tooltip cursor={{ fill: 'rgba(232,121,159,0.08)' }} content={<TooltipMes />} />
-              <Bar dataKey="dias" radius={[4, 4, 0, 0]} maxBarSize={28}>
-                {chartData.map(d => (
-                  <Cell key={d.mes} fill={d.atual ? '#d45f88' : '#e8799f'} fillOpacity={d.atual ? 1 : 0.75} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+          <CalendarioTreinos ano={ano} anoAtual={anoAtual} registros={registros} diasPreparo={diasPreparo} meses={ev.meses} />
         )}
       </div>
 
@@ -203,14 +186,176 @@ function Ganho({ e }: { e: { ganho: number; ganhoPct: number | null; mesesComReg
   )
 }
 
-function TooltipMes({ active, payload }: any) {
-  if (!active || !payload?.length) return null
-  const d = payload[0].payload
+const DIAS_SEMANA = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
+const ROSA = '#e8799f'
+
+interface DiaInfo { exercicios: string[]; preparo: boolean }
+
+function hojeISO() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses }: {
+  ano: number
+  anoAtual: number
+  registros: RegistroCarga[]
+  diasPreparo: string[]
+  meses: { mes: number; diasTreinados: number; treinosNoPlano: number }[]
+}) {
+  const hoje = hojeISO()
+  const mesAtual = new Date().getMonth()
+  const ultimoMes = ano === anoAtual ? mesAtual : 11
+  const [mes, setMes] = useState(ultimoMes)
+  const [diaSel, setDiaSel] = useState<string | null>(null)
+
+  // Ao trocar de ano, volta para o mês atual (ou dezembro em anos passados)
+  useEffect(() => { setMes(ultimoMes); setDiaSel(null) }, [ano, ultimoMes])
+
+  // Mapa 'yyyy-MM-dd' → o que foi feito no dia
+  const dias = useMemo(() => {
+    const m = new Map<string, { exercicios: Set<string>; preparo: boolean }>()
+    const pegar = (k: string) => {
+      let item = m.get(k)
+      if (!item) { item = { exercicios: new Set(), preparo: false }; m.set(k, item) }
+      return item
+    }
+    for (const r of registros) {
+      if (!r.data_registro) continue
+      const item = pegar(r.data_registro.slice(0, 10))
+      if (r.exercicio_nome?.trim()) item.exercicios.add(r.exercicio_nome.trim())
+    }
+    for (const d of diasPreparo) pegar(d.slice(0, 10)).preparo = true
+    const out = new Map<string, DiaInfo>()
+    m.forEach((v, k) => out.set(k, { exercicios: Array.from(v.exercicios), preparo: v.preparo }))
+    return out
+  }, [registros, diasPreparo])
+
+  const prefixo = `${ano}-${String(mes + 1).padStart(2, '0')}`
+  const inicio = new Date(ano, mes, 1).getDay()
+  const totalDias = new Date(ano, mes + 1, 0).getDate()
+  const celulas: (number | null)[] = [...Array(inicio).fill(null), ...Array.from({ length: totalDias }, (_, i) => i + 1)]
+  const resumoMes = meses[mes]
+  const infoSel = diaSel ? dias.get(diaSel) : undefined
+
+  function irPara(novo: number) {
+    setMes(novo)
+    setDiaSel(null)
+  }
+
   return (
-    <div className="card p-3 text-xs shadow-lg">
-      <p className="font-medium text-foreground">{d.nome}</p>
-      <p className="text-foreground mt-1">{d.dias} dia{d.dias !== 1 ? 's' : ''} treinado{d.dias !== 1 ? 's' : ''}</p>
-      <p className="text-muted-foreground">{d.treinos ? `${d.treinos} treino${d.treinos !== 1 ? 's' : ''} no plano` : 'Sem plano montado'}</p>
+    <div className="grid gap-5 sm:grid-cols-[minmax(0,340px)_1fr] sm:gap-8">
+      {/* Calendário do mês */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <button onClick={() => irPara(mes - 1)} disabled={mes === 0} aria-label="Mês anterior"
+            className="press h-9 w-9 rounded-full flex items-center justify-center hover:bg-muted disabled:opacity-30">
+            <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+          <p className="text-sm font-medium text-foreground">{MESES[mes]} {ano}</p>
+          <button onClick={() => irPara(mes + 1)} disabled={mes >= ultimoMes} aria-label="Próximo mês"
+            className="press h-9 w-9 rounded-full flex items-center justify-center hover:bg-muted disabled:opacity-30">
+            <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1 text-center" role="grid" aria-label={`Dias treinados em ${MESES[mes]} de ${ano}`}>
+          {DIAS_SEMANA.map((d, i) => (
+            <span key={i} className="text-[11px] font-medium text-muted-foreground py-1">{d}</span>
+          ))}
+          {celulas.map((dia, i) => {
+            if (dia === null) return <span key={`v${i}`} />
+            const iso = `${prefixo}-${String(dia).padStart(2, '0')}`
+            const info = dias.get(iso)
+            const comCarga = !!info && info.exercicios.length > 0
+            const soPreparo = !!info && !comCarga && info.preparo
+            const futuro = iso > hoje
+            const ehHoje = iso === hoje
+            const selecionado = iso === diaSel
+            return (
+              <button key={iso} type="button" disabled={futuro}
+                onClick={() => setDiaSel(selecionado ? null : iso)}
+                aria-pressed={selecionado}
+                aria-label={`${dia} de ${MESES[mes]}${comCarga ? ', treinou' : soPreparo ? ', mobilidade ou ativação' : ''}`}
+                style={comCarga ? { backgroundColor: ROSA } : soPreparo ? { backgroundColor: 'rgba(232,121,159,0.2)' } : undefined}
+                className={cn(
+                  'aspect-square rounded-lg text-xs tabular-nums flex items-center justify-center transition-colors',
+                  comCarga ? 'text-white font-medium' : soPreparo ? 'text-foreground font-medium' : 'text-foreground hover:bg-muted',
+                  futuro && 'text-muted-foreground/40 hover:bg-transparent cursor-default',
+                  ehHoje && !selecionado && 'ring-1 ring-inset ring-foreground/40',
+                  selecionado && 'ring-2 ring-offset-1 ring-offset-background ring-[#d45f88]',
+                )}>
+                {dia}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: ROSA }} />Carga registrada</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'rgba(232,121,159,0.2)' }} />Só mobilidade/ativação</span>
+        </div>
+      </div>
+
+      {/* Resumo do mês, detalhe do dia e atalho para os meses */}
+      <div className="space-y-4">
+        <div className="flex gap-6">
+          <div>
+            <p className="text-[22px] leading-none tracking-[-0.02em] text-foreground tabular-nums">{resumoMes.diasTreinados}</p>
+            <p className="text-xs text-muted-foreground mt-1">dia{resumoMes.diasTreinados !== 1 ? 's' : ''} treinado{resumoMes.diasTreinados !== 1 ? 's' : ''} em {MESES[mes].toLowerCase()}</p>
+          </div>
+          <div>
+            <p className="text-[22px] leading-none tracking-[-0.02em] text-foreground tabular-nums">{resumoMes.treinosNoPlano || '–'}</p>
+            <p className="text-xs text-muted-foreground mt-1">{resumoMes.treinosNoPlano ? `treino${resumoMes.treinosNoPlano !== 1 ? 's' : ''} no plano` : 'sem plano montado'}</p>
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-muted/30 border border-border p-3 min-h-[72px]">
+          {!diaSel ? (
+            <p className="text-xs text-muted-foreground">Toque em um dia para ver o que foi registrado.</p>
+          ) : (
+            <>
+              <p className="text-xs font-medium text-foreground">
+                {Number(diaSel.slice(8, 10))} de {MESES[Number(diaSel.slice(5, 7)) - 1].toLowerCase()}
+              </p>
+              {!infoSel ? (
+                <p className="text-xs text-muted-foreground mt-1">Nenhum treino registrado neste dia.</p>
+              ) : (
+                <div className="mt-1 space-y-1">
+                  {infoSel.preparo && <p className="text-xs text-muted-foreground">Mobilidade/ativação marcada como feita</p>}
+                  {infoSel.exercicios.length > 0 && (
+                    <p className="text-xs text-foreground leading-relaxed">
+                      <span className="text-muted-foreground">{infoSel.exercicios.length} exercício{infoSel.exercicios.length !== 1 ? 's' : ''}: </span>
+                      {infoSel.exercicios.join(', ')}
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div>
+          <p className="text-xs text-muted-foreground mb-2">Dias treinados por mês</p>
+          <div className="grid grid-cols-6 gap-1.5">
+            {meses.map((m, i) => {
+              const futuro = i > ultimoMes
+              return (
+                <button key={m.mes} type="button" disabled={futuro} onClick={() => irPara(i)}
+                  aria-label={`${MESES[i]}: ${m.diasTreinados} dias treinados`}
+                  className={cn('press rounded-lg border py-1.5 text-center transition-colors',
+                    i === mes ? 'border-[#d45f88] bg-[rgba(232,121,159,0.08)]' : 'border-border hover:bg-muted',
+                    futuro && 'opacity-40 cursor-default hover:bg-transparent')}>
+                  <span className="block text-[10px] text-muted-foreground">{MESES_CURTOS[i]}</span>
+                  <span className={cn('block text-sm tabular-nums', m.diasTreinados ? 'text-foreground font-medium' : 'text-muted-foreground/60')}>
+                    {m.diasTreinados}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
