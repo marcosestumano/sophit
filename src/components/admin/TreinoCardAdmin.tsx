@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { format } from 'date-fns'
+import { parseKey } from '@/lib/dates'
 import { ptBR } from 'date-fns/locale'
 import { Calendar, Target, Pencil } from 'lucide-react'
 import { DeleteTreinoButton } from '@/components/admin/DeleteTreinoButton'
@@ -50,7 +51,7 @@ export function TreinoCardAdmin({ treino, userId }: { treino: Treino; userId: st
             <div className="flex gap-3 mt-1 flex-wrap">
               <span className="text-xs text-muted-foreground flex items-center gap-1">
                 <Calendar className="h-3 w-3" />
-                {format(new Date(treino.data_atribuicao), 'dd/MM/yyyy')}
+                {format(parseKey(treino.data_atribuicao), 'dd/MM/yyyy')}
               </span>
               <span className="text-xs text-muted-foreground flex items-center gap-1">
                 <Target className="h-3 w-3" />

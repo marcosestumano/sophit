@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { dateKey } from '@/lib/dates'
+import { dateKey, parseKey } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/client'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -113,7 +113,7 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
   const diff = ultimaCarga && penultimaCarga ? ultimaCarga - penultimaCarga : null
 
   const chartData = historico.map(h => ({
-    data: format(new Date(h.data_registro), 'dd/MM', { locale: ptBR }),
+    data: format(parseKey(h.data_registro), 'dd/MM', { locale: ptBR }),
     carga: Number(h.carga),
   }))
 
@@ -283,7 +283,7 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
                 {[...historico].reverse().map((h) => (
                   <div key={h.id} className="flex items-center justify-between text-xs p-2 rounded-lg bg-muted/30">
                     <span className="text-muted-foreground">
-                      {format(new Date(h.data_registro), "dd 'de' MMM", { locale: ptBR })}
+                      {format(parseKey(h.data_registro), "dd 'de' MMM", { locale: ptBR })}
                     </span>
                     <div className="flex gap-3">
                       <span className="text-muted-foreground">{h.series}×{h.reps}</span>

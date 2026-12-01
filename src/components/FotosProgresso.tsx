@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { dateKey } from '@/lib/dates'
+import { dateKey, parseKey } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/client'
 import {
   Camera, Upload, Trash2, Loader2, ImageIcon,
@@ -232,7 +232,7 @@ export function FotosProgresso({ userId, isAdmin = false }: Props) {
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">ANTES</span>
                     <span className="text-xs text-muted-foreground">
-                      {format(new Date(fotosAntes[0].data_foto), "dd/MM/yyyy")}
+                      {format(parseKey(fotosAntes[0].data_foto), "dd/MM/yyyy")}
                     </span>
                   </div>
                   <button
@@ -250,7 +250,7 @@ export function FotosProgresso({ userId, isAdmin = false }: Props) {
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">DEPOIS</span>
                     <span className="text-xs text-muted-foreground">
-                      {format(new Date(fotosDepois[0].data_foto), "dd/MM/yyyy")}
+                      {format(parseKey(fotosDepois[0].data_foto), "dd/MM/yyyy")}
                     </span>
                   </div>
                   <button
@@ -295,7 +295,7 @@ export function FotosProgresso({ userId, isAdmin = false }: Props) {
                       <div className="mt-1.5 flex items-center justify-between">
                         <span className="text-xs text-muted-foreground flex items-center gap-1">
                           <Calendar className="h-3 w-3" />
-                          {format(new Date(foto.data_foto), 'dd/MM/yy')}
+                          {format(parseKey(foto.data_foto), 'dd/MM/yy')}
                         </span>
                         <button
                           onClick={() => handleDelete(foto)}
@@ -347,7 +347,7 @@ export function FotosProgresso({ userId, isAdmin = false }: Props) {
                 {lightbox.tipo.toUpperCase()}
               </span>
               <span className="text-white/60 text-xs">
-                {format(new Date(lightbox.data_foto), "dd 'de' MMMM 'de' yyyy", { locale: ptBR })}
+                {format(parseKey(lightbox.data_foto), "dd 'de' MMMM 'de' yyyy", { locale: ptBR })}
               </span>
               <button
                 onClick={() => handleDelete(lightbox)}

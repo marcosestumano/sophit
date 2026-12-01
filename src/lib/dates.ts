@@ -7,7 +7,7 @@ export function dateKey(d: Date = new Date()): string {
 
 /** Converte 'yyyy-MM-dd' em Date local (meio-dia, evita bugs de fuso). */
 export function parseKey(key: string): Date {
-  const [y, m, d] = key.split('-').map(Number)
+  const [y, m, d] = key.slice(0, 10).split('-').map(Number)
   return new Date(y, m - 1, d, 12)
 }
 

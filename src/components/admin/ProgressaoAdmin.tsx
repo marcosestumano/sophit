@@ -8,6 +8,7 @@ import {
 } from 'recharts'
 import { TrendingUp, TrendingDown, Minus, Loader2, ChevronDown, ChevronUp } from 'lucide-react'
 import { format } from 'date-fns'
+import { parseKey } from '@/lib/dates'
 import { ptBR } from 'date-fns/locale'
 
 interface Props {
@@ -85,7 +86,7 @@ export function ProgressaoAdmin({ userId, treinoId, treinoTitulo, exercicios }: 
               const diff = ultima && penultima ? Number(ultima) - Number(penultima) : null
 
               const chartData = hist.map(h => ({
-                data: format(new Date(h.data_registro), 'dd/MM', { locale: ptBR }),
+                data: format(parseKey(h.data_registro), 'dd/MM', { locale: ptBR }),
                 carga: Number(h.carga),
               }))
 
@@ -131,7 +132,7 @@ export function ProgressaoAdmin({ userId, treinoId, treinoTitulo, exercicios }: 
                     {[...hist].reverse().slice(0, 5).map((h: any) => (
                       <div key={h.id} className="flex items-center justify-between text-xs p-2 rounded-lg bg-muted/30">
                         <span className="text-muted-foreground">
-                          {format(new Date(h.data_registro), "dd/MM/yyyy")}
+                          {format(parseKey(h.data_registro), "dd/MM/yyyy")}
                         </span>
                         <span className="text-muted-foreground">{h.series}×{h.reps}</span>
                         <span className="font-medium text-foreground">{h.carga} kg</span>

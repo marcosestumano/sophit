@@ -1,3 +1,4 @@
+import { dateKey } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/server'
 import { getAuthUser } from '@/lib/supabase/auth'
 import { redirect } from 'next/navigation'
@@ -75,7 +76,7 @@ export default async function RelatoriosPage() {
   const meses: { mes: string; anamneses: number; avaliacoes: number; registros: number }[] = []
   for (let i = 5; i >= 0; i--) {
     const d = new Date(); d.setMonth(d.getMonth() - i)
-    const mesStr = d.toISOString().slice(0, 7)
+    const mesStr = dateKey(d).slice(0, 7)
     meses.push({
       mes: d.toLocaleDateString('pt-BR', { month: 'short' }),
       anamneses: (anamnesesRaw ?? []).filter(a => a.created_at?.startsWith(mesStr)).length,
