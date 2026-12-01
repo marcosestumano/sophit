@@ -54,6 +54,12 @@ export function TreinosView({ userId, treinos, progressoes, abrirId }: Props) {
   const [verHistorico, setVerHistorico] = useState(false)
   const refs = useRef<Record<string, HTMLDivElement | null>>({})
 
+  // Abre qualquer treino do plano (não só o sugerido) e leva a tela até ele
+  function abrirTreino(id: string | null) {
+    setAberto(id)
+    if (id) requestAnimationFrame(() => refs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
   useEffect(() => {
     if (abrirId) refs.current[abrirId]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [abrirId])
@@ -81,10 +87,12 @@ export function TreinosView({ userId, treinos, progressoes, abrirId }: Props) {
             <TreinoItem
               treino={t} letra={letraTreino(i)} userId={userId}
               destaque={t.id === proximoId && !feitosHoje.has(t.id)}
+              outroAberto={!!aberto && aberto !== t.id}
+              iniciavel
               feitoHoje={feitosHoje.has(t.id)}
               ultima={ultimaData(t.id)}
               aberto={aberto === t.id}
-              onToggle={() => setAberto(aberto === t.id ? null : t.id)}
+              onToggle={() => abrirTreino(aberto === t.id ? null : t.id)}
             />
           </div>
         ))}
@@ -118,26 +126,31 @@ export function TreinosView({ userId, treinos, progressoes, abrirId }: Props) {
   )
 }
 
-function TreinoItem({ treino, letra, userId, destaque, feitoHoje, ultima, aberto, onToggle }: {
+function TreinoItem({ treino, letra, userId, destaque, feitoHoje, ultima, aberto, onToggle, outroAberto = false, iniciavel = false }: {
   treino: Treino; letra: string; userId: string; destaque: boolean; feitoHoje: boolean
   ultima?: string; aberto: boolean; onToggle: () => void
+  /** Outro treino está aberto: o sugerido não ocupa a tela com o card grande */
+  outroAberto?: boolean
+  /** Treino do plano atual: mostra "Iniciar" mesmo não sendo o da vez */
+  iniciavel?: boolean
 }) {
   const descanso = useDescanso()
   const ex = treino.lista_exercicios ?? []
   const meta = `${ex.length} exercício${ex.length !== 1 ? 's' : ''} · ${ultima ? `último em ${format(parseKey(ultima), "d 'de' MMM", { locale: ptBR })}` : 'ainda não registrado'}`
 
-  if (destaque && !aberto) {
+  if (destaque && !aberto && !outroAberto) {
     return (
       <div className="app-card p-5 border-2 border-primary">
         <div className="flex items-center gap-4">
           <span className="h-14 w-14 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center text-2xl">{letra}</span>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">Próximo · {ex.length} exercícios</p>
+            <p className="text-xs font-medium text-muted-foreground">Sugerido · {ex.length} exercícios</p>
             <p className="text-[28px] leading-tight tracking-[-0.02em] text-foreground truncate">{treino.titulo}</p>
           </div>
         </div>
         <p className="mt-3 mb-4 text-muted-foreground">
           {ultima ? `Último registro em ${format(parseKey(ultima), "d 'de' MMMM", { locale: ptBR })}.` : 'Primeira vez com este treino.'}
+          {' '}Vai fazer outro? É só tocar em iniciar nele abaixo.
         </p>
         <button onClick={onToggle} className="btn-primary w-full h-12"><Play className="h-4 w-4 fill-current" /> Iniciar treino</button>
       </div>
@@ -157,7 +170,11 @@ function TreinoItem({ treino, letra, userId, destaque, feitoHoje, ultima, aberto
         </span>
         {aberto
           ? <ChevronDown className="h-5 w-5 text-muted-foreground rotate-180" strokeWidth={1.75} />
-          : <ChevronRight className="h-5 w-5 text-muted-foreground" strokeWidth={1.75} />}
+          : iniciavel
+            ? <span className="flex-shrink-0 h-10 px-4 rounded-full border border-border flex items-center gap-1.5 text-sm font-medium text-foreground">
+                <Play className="h-3.5 w-3.5 fill-current" /> {feitoHoje ? 'Abrir' : 'Iniciar'}
+              </span>
+            : <ChevronRight className="h-5 w-5 text-muted-foreground" strokeWidth={1.75} />}
       </button>
 
       {aberto && (

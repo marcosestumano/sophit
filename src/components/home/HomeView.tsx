@@ -74,8 +74,14 @@ export function HomeView(p: Props) {
   const sDieta = currentStreak(k => dados.dietaDays.has(k), today)
   const sCardio = currentStreak(k => dados.cardioDays.has(k), today)
 
+  // O aluno pode trocar o treino de hoje (ex.: era o A, mas vai fazer o B)
+  const [escolhidoId, setEscolhidoId] = useState<string | null>(null)
   const treinoHojePendente = p.treinos.length > 0 && !dados.treinoDays.has(todayKey)
-  const proxHoje = treinoHojePendente ? proximoTreino(p.treinos, p.progressoes, todayKey) : null
+  const sugeridoHoje = treinoHojePendente ? proximoTreino(p.treinos, p.progressoes, todayKey) : null
+  const idxEscolhido = escolhidoId ? p.treinos.findIndex(t => t.id === escolhidoId) : -1
+  const proxHoje = sugeridoHoje && idxEscolhido >= 0
+    ? { idx: idxEscolhido, treino: p.treinos[idxEscolhido] }
+    : sugeridoHoje
   const mostrarBarra = !!proxHoje && selected === todayKey
 
   const semana = weekDays(today)
@@ -181,7 +187,8 @@ export function HomeView(p: Props) {
         <p className="text-xs font-medium opacity-70">{selLabel} · {TABS[tab].titulo.toLowerCase()}</p>
         <div className="mt-2">
           {falhas.has(TAB_FALHA[tab]) ? <Vazio texto={`Não foi possível carregar ${TAB_FALHA_TXT[tab]}. Toque em "Tentar de novo" acima.`} /> : <>
-          {tab === 'treino' && <TreinoResumo {...p} selected={selected} todayKey={todayKey} treinoDays={dados.treinoDays} />}
+          {tab === 'treino' && <TreinoResumo {...p} selected={selected} todayKey={todayKey} treinoDays={dados.treinoDays}
+            escolhidoId={escolhidoId} onEscolher={setEscolhidoId} />}
           {tab === 'dieta' && <DietaResumo plano={p.plano} refeicoes={refeicoes} checados={dados.checksPorDia.get(selected)} />}
           {tab === 'cardio' && <CardioResumo prescricoes={p.cardioPrescricoes} registros={p.cardioRegistros} selected={selected} />}
           </>}
@@ -285,7 +292,10 @@ function Vazio({ texto }: { texto: string }) {
   return <p className="py-4 opacity-80">{texto}</p>
 }
 
-function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays }: Props & { selected: string; todayKey: string; treinoDays: Set<string> }) {
+function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays, escolhidoId, onEscolher }: Props & {
+  selected: string; todayKey: string; treinoDays: Set<string>
+  escolhidoId: string | null; onEscolher: (id: string | null) => void
+}) {
   if (!treinos.length) return <Vazio texto="Seu profissional ainda não montou seus treinos. Eles aparecem aqui assim que forem prescritos." />
 
   const feitos = Array.from(new Set(progressoes.filter(x => x.data_registro === selected).map(x => x.treino_id)))
@@ -315,7 +325,12 @@ function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays }: 
     )
   }
 
-  const { idx, treino } = proximoTreino(treinos, progressoes, selected)
+  const sugerido = proximoTreino(treinos, progressoes, selected)
+  // Hoje vale a escolha do aluno; nos dias futuros, só a previsão da rotação
+  const idxEscolhido = selected === todayKey && escolhidoId ? treinos.findIndex(t => t.id === escolhidoId) : -1
+  const idx = idxEscolhido >= 0 ? idxEscolhido : sugerido.idx
+  const treino = treinos[idx]
+  const trocado = idx !== sugerido.idx
   const cabecalho = (rotulo: string) => (
     <div className="flex items-center gap-3">
       <span className="h-12 w-12 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center text-xl">{letraTreino(idx)}</span>
@@ -339,7 +354,26 @@ function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays }: 
   // Hoje: a ação principal. No celular ela fica fixa perto da barra inferior.
   return (
     <div>
-      {cabecalho('Treino de hoje')}
+      {cabecalho(trocado ? `Escolhido para hoje · sugerido era o ${letraTreino(sugerido.idx)}` : 'Treino de hoje')}
+      {treinos.length > 1 && (
+        <div className="mt-4">
+          <p className="text-xs font-medium opacity-70 mb-2">Trocar treino</p>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Escolher o treino de hoje">
+            {treinos.map((t, i) => {
+              const on = i === idx
+              return (
+                <button key={t.id} type="button" role="radio" aria-checked={on}
+                  onClick={() => onEscolher(i === sugerido.idx ? null : t.id)}
+                  title={t.titulo}
+                  className={cn('press h-11 min-w-[44px] px-3 rounded-full border text-sm font-medium transition-colors max-w-[180px] truncate',
+                    on ? 'bg-primary text-primary-foreground border-primary' : 'border-current opacity-60 hover:opacity-100')}>
+                  {letraTreino(i)}<span className="font-normal opacity-80"> · {t.titulo}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
       <Link href={`/dashboard/treinos?t=${treino.id}`} className="btn-primary w-full mt-4 h-12 hidden lg:flex">
         <Play className="h-4 w-4 fill-current" /> Iniciar treino
       </Link>
