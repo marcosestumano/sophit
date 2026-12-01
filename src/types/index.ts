@@ -91,6 +91,8 @@ export interface Exercicio {
   secao?: string
   /** Tipo para a sobrecarga progressiva; sem ele, vale o reconhecimento pelo nome */
   categoria?: 'composto_inferior' | 'composto_superior' | 'isolado'
+  /** Id do conjugado (bi-set/tri-set): exercícios com o mesmo id são feitos juntos */
+  conjugado?: string
 }
 
 export interface Treino {

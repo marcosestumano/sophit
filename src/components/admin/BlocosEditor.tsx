@@ -1,13 +1,16 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import {
   useController, useFieldArray, useWatch,
   type Control, type UseFormRegister, type FieldErrors,
 } from 'react-hook-form'
-import { Plus, Trash2, GripVertical, ChevronDown, ChevronUp, ArrowUp, ArrowDown, Dumbbell, CheckSquare, AlertTriangle } from 'lucide-react'
+import { Plus, Trash2, GripVertical, ChevronDown, ChevronUp, ArrowUp, ArrowDown, Dumbbell, CheckSquare, AlertTriangle, Link2, Unlink } from 'lucide-react'
 import type { TreinoFormData } from '@/lib/validations'
-import { novoBloco, novoExercicio, numeroBloco, SUGESTOES_BLOCO, type TipoBloco } from '@/lib/secoes'
+import {
+  novoBloco, novoExercicio, numeroBloco, SUGESTOES_BLOCO, type TipoBloco,
+  alternarConjugado, contarConjugados, letrasConjugados, nomeConjugado,
+} from '@/lib/secoes'
 import { cn } from '@/lib/utils'
 import { classificarExercicio, NOME_CATEGORIA, TAXAS, CATEGORIAS } from '@/lib/sobrecarga'
 
@@ -93,7 +96,7 @@ export function BlocosEditor({ control, register, errors }: Props) {
 function BlocoEditor({ control, register, errors, bi, total, onRemove, onMove }: Props & {
   bi: number; total: number; onRemove: () => void; onMove: (to: number) => void
 }) {
-  const { fields, append, remove, move } = useFieldArray({ control, name: `blocos.${bi}.exercicios` })
+  const { fields, append, remove, move, update } = useFieldArray({ control, name: `blocos.${bi}.exercicios` })
   const { field: tipoField } = useController({ control, name: `blocos.${bi}.tipo` })
   const valores = useWatch({ control, name: `blocos.${bi}.exercicios` }) ?? []
   const tipo = tipoField.value as TipoBloco
@@ -117,6 +120,21 @@ function BlocoEditor({ control, register, errors, bi, total, onRemove, onMove }:
   }
 
   const errBloco = errors.blocos?.[bi]
+
+  // Conjugados (bi-set/tri-set): só em bloco com carga
+  const tamanhoConj = contarConjugados(valores)
+  const letraConj = letrasConjugados(valores)
+  const grupoDe = (i: number) => {
+    const c = valores[i]?.conjugado
+    return c && (tamanhoConj.get(c) ?? 0) >= 2 ? c : ''
+  }
+
+  function conjugar(i: number) {
+    const novos = alternarConjugado(valores.map(v => v?.conjugado), i)
+    novos.forEach((c, k) => {
+      if ((valores[k]?.conjugado ?? '') !== c) update(k, { ...valores[k], conjugado: c })
+    })
+  }
 
   return (
     <section className="rounded-xl border border-border overflow-hidden">
@@ -165,15 +183,20 @@ function BlocoEditor({ control, register, errors, bi, total, onRemove, onMove }:
           const auto = tipo === 'carga' ? classificarExercicio(v?.nome ?? '') : null
           const semTipo = tipo === 'carga' && !v?.categoria && !auto && (v?.nome ?? '').trim().length >= 2
 
+          const grupo = tipo === 'carga' ? grupoDe(index) : ''
+          const ligadoAoProximo = !!grupo && grupo === grupoDe(index + 1)
+
           return (
-            <div key={id}
+            <Fragment key={id}>
+            <div
               draggable={!expandido}
               onDragStart={e => { e.stopPropagation(); dragFrom.current = index; setDragActive(index) }}
               onDragEnter={() => { if (dragFrom.current !== null) { dragTo.current = index; setDragOver(index) } }}
               onDragOver={e => e.preventDefault()}
               onDragEnd={onDragEnd}
               className={cn('border rounded-lg overflow-hidden transition-all duration-150',
-                isOver ? 'border-brand-500 bg-brand-500/5' : 'border-border',
+                isOver ? 'border-brand-500 bg-brand-500/5' : grupo ? 'border-[#e8799f]/60' : 'border-border',
+                grupo && 'border-l-[3px]',
                 errEx && !expandido && 'border-destructive')}
               style={{ opacity: dragActive === index ? 0.4 : 1 }}
             >
@@ -189,6 +212,12 @@ function BlocoEditor({ control, register, errors, bi, total, onRemove, onMove }:
                   {!expandido && v && (
                     <span className="ml-2 text-xs font-normal text-muted-foreground">
                       {v.series}×{v.reps}{tipo === 'carga' && v.carga ? ` · ${v.carga}` : ''}
+                    </span>
+                  )}
+                  {grupo && (
+                    <span className="ml-2 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium align-middle"
+                      style={{ background: 'rgba(232,121,159,0.15)', color: 'var(--rose-text)' }}>
+                      <Link2 className="h-3 w-3" aria-hidden /> {nomeConjugado(tamanhoConj.get(grupo) ?? 2)} {letraConj.get(grupo)}
                     </span>
                   )}
                   {!expandido && semTipo && (
@@ -264,8 +293,33 @@ function BlocoEditor({ control, register, errors, bi, total, onRemove, onMove }:
                 </div>
               )}
             </div>
+
+            {/* Ligação com o próximo exercício (conjugado) */}
+            {tipo === 'carga' && index < fields.length - 1 && (
+              <div className="relative flex justify-center -my-1">
+                {ligadoAoProximo && <span aria-hidden className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#e8799f]/60" />}
+                <button type="button" onClick={() => conjugar(index)}
+                  title={ligadoAoProximo ? 'Desfazer o conjugado neste ponto' : 'Executar junto com o próximo (bi-set)'}
+                  className={cn('relative z-[1] inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] transition-colors',
+                    ligadoAoProximo
+                      ? 'border-[#e8799f]/60 bg-card text-[color:var(--rose-text)] hover:bg-muted'
+                      : 'border-dashed border-border bg-card text-muted-foreground hover:text-foreground hover:border-foreground/30')}>
+                  {ligadoAoProximo
+                    ? <><Unlink className="h-3 w-3" aria-hidden /> Separar</>
+                    : <><Link2 className="h-3 w-3" aria-hidden /> Conjugar</>}
+                </button>
+              </div>
+            )}
+            </Fragment>
           )
         })}
+
+        {tipo === 'carga' && tamanhoConj.size > 0 && Array.from(tamanhoConj.values()).some(n => n >= 2) && (
+          <p className="text-xs text-muted-foreground px-1">
+            Conjugados: o aluno faz os exercícios em sequência, descansa no fim da rodada e salva as cargas de uma vez.
+            O número de rodadas segue o exercício com mais séries.
+          </p>
+        )}
 
         <button type="button" onClick={adicionar} className="btn-secondary text-xs gap-1 w-full">
           <Plus className="h-3.5 w-3.5" /> Adicionar exercício

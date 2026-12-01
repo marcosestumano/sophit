@@ -20,6 +20,11 @@ export interface ExercicioForm {
   observacoes?: string
   /** Tipo para a sobrecarga progressiva ('' = automático pelo nome). Só em blocos com carga. */
   categoria?: Categoria | ''
+  /**
+   * Id do conjugado (bi-set, tri-set...). Exercícios do mesmo bloco com o mesmo id
+   * são executados juntos, em rodadas, e salvos num registro só. '' = exercício solto.
+   */
+  conjugado?: string
 }
 
 export interface ExercicioSalvo extends ExercicioForm {
@@ -82,8 +87,8 @@ export function agruparBlocos<T extends Partial<ExercicioSalvo>>(lista: T[]) {
   return grupos
 }
 
-const limparExercicio = ({ nome, series, reps, carga, observacoes, categoria }: ExercicioSalvo): ExercicioForm =>
-  ({ nome, series: Number(series) || 1, reps: reps ?? '', carga: carga ?? '', observacoes: observacoes ?? '', categoria: categoria ?? '' })
+const limparExercicio = ({ nome, series, reps, carga, observacoes, categoria, conjugado }: ExercicioSalvo): ExercicioForm =>
+  ({ nome, series: Number(series) || 1, reps: reps ?? '', carga: carga ?? '', observacoes: observacoes ?? '', categoria: categoria ?? '', conjugado: conjugado ?? '' })
 
 /** Lista salva → blocos do formulário. */
 export function listaParaBlocos(lista: ExercicioSalvo[] | null | undefined): BlocoForm[] {
@@ -95,16 +100,20 @@ export function listaParaBlocos(lista: ExercicioSalvo[] | null | undefined): Blo
 
 /** Blocos do formulário → lista salva (blocos vazios são descartados). */
 export function blocosParaLista(blocos: BlocoForm[]): ExercicioSalvo[] {
-  return blocos.filter(b => b.exercicios.length > 0).flatMap(b =>
-    b.exercicios.map(e => {
+  return blocos.filter(b => b.exercicios.length > 0).flatMap(b => {
+    // conjugado só vale em bloco com carga e com pelo menos 2 exercícios no grupo
+    const tamanho = contarConjugados(b.exercicios)
+    return b.exercicios.map(e => {
       // categoria vazia (automático) ou em bloco de preparo não vai para o banco
-      const { categoria, ...resto } = limparExercicio(e)
+      const { categoria, conjugado, ...resto } = limparExercicio(e)
       return {
         ...resto,
         ...(b.tipo === 'carga' && categoria ? { categoria } : {}),
+        ...(b.tipo === 'carga' && conjugado && (tamanho.get(conjugado) ?? 0) >= 2 ? { conjugado } : {}),
         bloco_id: b.id, bloco: b.titulo.trim(), bloco_tipo: b.tipo,
       }
-    }))
+    })
+  })
 }
 
 export function novoExercicio(tipo: TipoBloco): ExercicioForm {
@@ -141,4 +150,77 @@ export function juntarAtividade(
 /** Número do bloco no estilo "#01", "#02"... (índice começando em 0). */
 export function numeroBloco(i: number): string {
   return `#${String(i + 1).padStart(2, '0')}`
+}
+
+
+// ── Conjugados (bi-set, tri-set, circuito) ─────────────────
+
+/** Quantos exercícios há em cada conjugado (por id). */
+export function contarConjugados(lista: { conjugado?: string }[]): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const e of lista) if (e.conjugado) m.set(e.conjugado, (m.get(e.conjugado) ?? 0) + 1)
+  return m
+}
+
+/** Nome do conjugado pelo número de exercícios. */
+export function nomeConjugado(qtd: number): string {
+  return qtd === 2 ? 'Bi-set' : qtd === 3 ? 'Tri-set' : 'Circuito'
+}
+
+/** Letra de cada conjugado na ordem em que aparece (A, B, C...). Só grupos com 2+ exercícios. */
+export function letrasConjugados(lista: { conjugado?: string }[]): Map<string, string> {
+  const tamanho = contarConjugados(lista)
+  const letras = new Map<string, string>()
+  for (const e of lista) {
+    if (e.conjugado && (tamanho.get(e.conjugado) ?? 0) >= 2 && !letras.has(e.conjugado)) {
+      letras.set(e.conjugado, String.fromCharCode(65 + letras.size))
+    }
+  }
+  return letras
+}
+
+export type Unidade<T> =
+  | { tipo: 'simples'; item: T; index: number }
+  | { tipo: 'conjugado'; id: string; letra: string; itens: { item: T; index: number }[] }
+
+/**
+ * Agrupa os exercícios de um bloco em unidades de execução: exercício solto ou conjugado.
+ * O conjugado aparece na posição do primeiro exercício dele, com todos os membros juntos.
+ */
+export function agruparConjugados<T extends { conjugado?: string }>(itens: { item: T; index: number }[]): Unidade<T>[] {
+  const tamanho = contarConjugados(itens.map(i => i.item))
+  const letras = letrasConjugados(itens.map(i => i.item))
+  const out: Unidade<T>[] = []
+  const vistos = new Map<string, Extract<Unidade<T>, { tipo: 'conjugado' }>>()
+  for (const it of itens) {
+    const id = it.item.conjugado
+    if (!id || (tamanho.get(id) ?? 0) < 2) { out.push({ tipo: 'simples', ...it }); continue }
+    let u = vistos.get(id)
+    if (!u) { u = { tipo: 'conjugado', id, letra: letras.get(id) ?? '', itens: [] }; vistos.set(id, u); out.push(u) }
+    u.itens.push(it)
+  }
+  return out
+}
+
+/**
+ * Liga (ou desliga) o exercício `i` ao seguinte. Devolve os novos ids de conjugado de todo o bloco.
+ *  - Se já estão no mesmo conjugado, separa o grupo nesse ponto.
+ *  - Senão, junta os dois grupos (ou cria um novo).
+ * Grupos que ficam com 1 exercício só voltam a ser exercício solto.
+ */
+export function alternarConjugado(ids: (string | undefined)[], i: number): string[] {
+  const novo = ids.map(x => x ?? '')
+  const a = novo[i], b = novo[i + 1]
+  if (b === undefined) return novo
+  if (a && a === b) {
+    const outro = 'c' + Math.random().toString(36).slice(2, 10)
+    for (let k = i + 1; k < novo.length; k++) if (novo[k] === a) novo[k] = outro
+  } else {
+    const id = a || b || 'c' + Math.random().toString(36).slice(2, 10)
+    for (let k = 0; k < novo.length; k++) if ((b && novo[k] === b) || (a && novo[k] === a)) novo[k] = id
+    novo[i] = id
+    novo[i + 1] = id
+  }
+  const tamanho = contarConjugados(novo.map(c => ({ conjugado: c })))
+  return novo.map(c => (c && (tamanho.get(c) ?? 0) >= 2 ? c : ''))
 }

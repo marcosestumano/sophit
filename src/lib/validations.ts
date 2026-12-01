@@ -94,6 +94,7 @@ export const exercicioSchema = z.object({
   carga: z.string().optional(),
   observacoes: z.string().optional(),
   categoria: z.enum(['composto_inferior', 'composto_superior', 'isolado']).or(z.literal('')).optional(),
+  conjugado: z.string().optional(),
 })
 
 export const blocoSchema = z.object({

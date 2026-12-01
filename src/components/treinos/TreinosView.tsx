@@ -8,9 +8,10 @@ import { Dumbbell, Play, ChevronDown, ChevronRight, Check, Timer, BarChart3 } fr
 import { useDescanso } from '@/components/treinos/Descanso'
 import { AppScreen, ScreenHeader } from '@/components/app/AppShell'
 import { ProgressaoExercicio } from '@/components/dashboard/ProgressaoExercicio'
+import { ConjugadoExercicio } from '@/components/dashboard/ConjugadoExercicio'
 import { dateKey, letraTreino, parseKey } from '@/lib/dates'
 import { cn } from '@/lib/utils'
-import { agruparBlocos, chaveCheck, infoBloco, numeroBloco } from '@/lib/secoes'
+import { agruparBlocos, agruparConjugados, chaveCheck, infoBloco, numeroBloco } from '@/lib/secoes'
 import { createClient } from '@/lib/supabase/client'
 import { planoDoAluno, mesDoTreino, nomeMes, nomeMesAno } from '@/lib/periodizacao'
 
@@ -271,10 +272,11 @@ function BlocosTreino({ exercicios, treinoId, userId }: { exercicios: any[]; tre
                   ? <p className="text-sm text-muted-foreground px-1">Toque em cada exercício para registrar a carga.</p>
                   : <p className="text-sm text-muted-foreground px-1">Toque no exercício quando terminar.</p>}
                 {preparo && erroCheck && <p role="alert" className="form-error px-1">{erroCheck}</p>}
-                {b.itens.map(({ item, index }, pos) => preparo
-                  ? <ExercicioPreparo key={index} exercicio={item} numero={pos + 1} feito={feitos.has(chave(item))} onToggle={() => alternarFeito(item)} />
-                  : <ProgressaoExercicio key={index} exercicio={item} treinoId={treinoId} userId={userId} index={pos} />
-                )}
+                {preparo
+                  ? b.itens.map(({ item, index }, pos) => (
+                      <ExercicioPreparo key={index} exercicio={item} numero={pos + 1} feito={feitos.has(chave(item))} onToggle={() => alternarFeito(item)} />
+                    ))
+                  : <ExerciciosCarga itens={b.itens} treinoId={treinoId} userId={userId} />}
                 {proximo && (
                   <button type="button" onClick={() => abrir(proximo.id)}
                     className={cn('w-full h-12 mt-1', completo ? 'btn-primary' : 'btn-secondary')}>
@@ -306,5 +308,26 @@ function ExercicioPreparo({ exercicio, numero, feito, onToggle }: { exercicio: a
         </span>
       </span>
     </button>
+  )
+}
+
+/** Exercícios de um bloco com carga: soltos ou conjugados (bi-set, tri-set...), numerados em sequência. */
+function ExerciciosCarga({ itens, treinoId, userId }: { itens: { item: any; index: number }[]; treinoId: string; userId: string }) {
+  let numero = 0
+  return (
+    <>
+      {agruparConjugados(itens).map(u => {
+        if (u.tipo === 'simples') {
+          const pos = numero++
+          return <ProgressaoExercicio key={u.index} exercicio={u.item} treinoId={treinoId} userId={userId} index={pos} />
+        }
+        const inicial = numero + 1
+        numero += u.itens.length
+        return (
+          <ConjugadoExercicio key={u.id} id={u.id} letra={u.letra} numeroInicial={inicial}
+            exercicios={u.itens.map(i => i.item)} treinoId={treinoId} userId={userId} />
+        )
+      })}
+    </>
   )
 }
