@@ -231,7 +231,7 @@ export function HomeView(p: Props) {
         <>
           <div className="h-16 lg:hidden" aria-hidden="true" />
           <div className="fixed inset-x-0 z-30 px-6 lg:hidden bottom-[calc(env(safe-area-inset-bottom)+92px)]">
-            <Link href={`/dashboard/treinos?t=${proxHoje.treino.id}`} className="btn-primary w-full h-14 max-w-2xl mx-auto flex">
+            <Link href={`/dashboard/treinos?t=${proxHoje.treino.id}&iniciar=1`} className="btn-primary w-full h-14 max-w-2xl mx-auto flex">
               <Play className="h-4 w-4 fill-current" /> Iniciar treino {letraTreino(proxHoje.idx)} · {proxHoje.treino.titulo}
             </Link>
           </div>
@@ -374,7 +374,7 @@ function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays, es
           </div>
         </div>
       )}
-      <Link href={`/dashboard/treinos?t=${treino.id}`} className="btn-primary w-full mt-4 h-12 hidden lg:flex">
+      <Link href={`/dashboard/treinos?t=${treino.id}&iniciar=1`} className="btn-primary w-full mt-4 h-12 hidden lg:flex">
         <Play className="h-4 w-4 fill-current" /> Iniciar treino
       </Link>
       {rodape}

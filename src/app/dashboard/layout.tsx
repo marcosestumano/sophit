@@ -6,6 +6,7 @@ import { Header } from '@/components/dashboard/Header'
 import { MobileNav } from '@/components/app/MobileNav'
 import { MainContainer } from '@/components/app/MainContainer'
 import { DescansoProvider } from '@/components/treinos/Descanso'
+import { SessaoTreinoProvider, BarraSessao } from '@/components/treinos/SessaoTreino'
 
 export default async function DashboardLayout({
   children,
@@ -40,6 +41,7 @@ export default async function DashboardLayout({
 
   return (
     <DescansoProvider>
+    <SessaoTreinoProvider userId={user.id}>
     <div className="flex h-[100dvh] bg-background">
       <div className="hidden lg:flex">
         <Sidebar profile={profile} />
@@ -48,10 +50,12 @@ export default async function DashboardLayout({
         <div className="hidden lg:block">
           <Header profile={profile} />
         </div>
+        <BarraSessao />
         <MainContainer>{children}</MainContainer>
       </div>
       <MobileNav resumo={{ treinos: treinosRes.count ?? 0, refeicoes, cardios: cardioRes.count ?? 0 }} />
     </div>
+    </SessaoTreinoProvider>
     </DescansoProvider>
   )
 }

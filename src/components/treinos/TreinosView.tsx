@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Link from 'next/link'
-import { Dumbbell, Play, ChevronDown, ChevronRight, Check, Timer, BarChart3 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Dumbbell, Play, ChevronDown, ChevronRight, Check, Timer, BarChart3, Eye, Square } from 'lucide-react'
 import { useDescanso } from '@/components/treinos/Descanso'
+import { useSessaoTreino, useRelogio } from '@/components/treinos/SessaoTreino'
+import { mmss } from '@/lib/alerta'
+import { duracaoTexto } from '@/lib/sessao'
 import { AppScreen, ScreenHeader } from '@/components/app/AppShell'
 import { ProgressaoExercicio } from '@/components/dashboard/ProgressaoExercicio'
 import { ConjugadoExercicio } from '@/components/dashboard/ConjugadoExercicio'
@@ -25,9 +29,12 @@ interface Props {
   treinos: Treino[]
   progressoes: { treino_id: string; data_registro: string }[]
   abrirId: string | null
+  /** Veio do "Iniciar treino" da Home: já começa o cronômetro deste treino */
+  iniciarId?: string | null
+  sessoes?: { treino_id: string; data: string; duracao_segundos: number | null }[]
 }
 
-export function TreinosView({ userId, treinos, progressoes, abrirId }: Props) {
+export function TreinosView({ userId, treinos, progressoes, abrirId, iniciarId = null, sessoes = [] }: Props) {
   // Plano do mês: treinos do mês atual (ou do último mês montado, se o atual ainda não foi)
   const plano = planoDoAluno(treinos)
   const ativos = plano.atuais.filter(t => t.ativo)
@@ -48,6 +55,13 @@ export function TreinosView({ userId, treinos, progressoes, abrirId }: Props) {
   const feitosHoje = new Set(progressoes.filter(p => p.data_registro === today).map(p => p.treino_id))
 
   const ultimaData = (id: string) => progressoes.find(p => p.treino_id === id)?.data_registro
+  // Duração do treino feito hoje (soma, se fez mais de uma vez)
+  const duracaoHoje = (id: string) => {
+    const hoje = sessoes.filter(x => x.treino_id === id && x.data === today && x.duracao_segundos != null)
+    return hoje.length ? hoje.reduce((a, x) => a + (x.duracao_segundos ?? 0), 0) : undefined
+  }
+  const sessao = useSessaoTreino()
+  const router = useRouter()
 
   const descanso = useDescanso()
   const [aberto, setAberto] = useState<string | null>(abrirId)
@@ -60,9 +74,25 @@ export function TreinosView({ userId, treinos, progressoes, abrirId }: Props) {
     if (id) requestAnimationFrame(() => refs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
+  /** Iniciar = abrir o treino + começar o cronômetro */
+  function iniciarTreino(t: Treino) {
+    abrirTreino(t.id)
+    sessao.iniciar({ id: t.id, titulo: t.titulo })
+  }
+
   useEffect(() => {
     if (abrirId) refs.current[abrirId]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [abrirId])
+
+  // "Iniciar treino" da Home: começa uma vez e limpa o ?iniciar=1 da URL
+  // (senão recarregar a página depois de finalizar iniciaria de novo)
+  useEffect(() => {
+    if (!iniciarId) return
+    const t = ativos.find(x => x.id === iniciarId)
+    if (t) sessao.iniciar({ id: t.id, titulo: t.titulo })
+    router.replace(`/dashboard/treinos?t=${iniciarId}`, { scroll: false })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [iniciarId])
 
   return (
     <AppScreen>
@@ -90,9 +120,11 @@ export function TreinosView({ userId, treinos, progressoes, abrirId }: Props) {
               outroAberto={!!aberto && aberto !== t.id}
               iniciavel
               feitoHoje={feitosHoje.has(t.id)}
+              duracaoHoje={duracaoHoje(t.id)}
               ultima={ultimaData(t.id)}
               aberto={aberto === t.id}
               onToggle={() => abrirTreino(aberto === t.id ? null : t.id)}
+              onIniciar={() => iniciarTreino(t)}
             />
           </div>
         ))}
@@ -126,17 +158,27 @@ export function TreinosView({ userId, treinos, progressoes, abrirId }: Props) {
   )
 }
 
-function TreinoItem({ treino, letra, userId, destaque, feitoHoje, ultima, aberto, onToggle, outroAberto = false, iniciavel = false }: {
+function TreinoItem({ treino, letra, userId, destaque, feitoHoje, ultima, aberto, onToggle, outroAberto = false, iniciavel = false, onIniciar, duracaoHoje }: {
   treino: Treino; letra: string; userId: string; destaque: boolean; feitoHoje: boolean
   ultima?: string; aberto: boolean; onToggle: () => void
+  /** Começa o cronômetro deste treino (e abre) */
+  onIniciar?: () => void
+  /** Segundos de treino cronometrados hoje */
+  duracaoHoje?: number
   /** Outro treino está aberto: o sugerido não ocupa a tela com o card grande */
   outroAberto?: boolean
   /** Treino do plano atual: mostra "Iniciar" mesmo não sendo o da vez */
   iniciavel?: boolean
 }) {
   const descanso = useDescanso()
+  const { sessao, finalizar } = useSessaoTreino()
+  const emAndamento = sessao?.treino_id === treino.id
+  const seg = useRelogio(emAndamento ? sessao?.iniciado_em : null)
   const ex = treino.lista_exercicios ?? []
   const meta = `${ex.length} exercício${ex.length !== 1 ? 's' : ''} · ${ultima ? `último em ${format(parseKey(ultima), "d 'de' MMM", { locale: ptBR })}` : 'ainda não registrado'}`
+  const status = emAndamento
+    ? `Em andamento · ${mmss(seg)}`
+    : feitoHoje ? (duracaoHoje ? `Feito hoje em ${duracaoTexto(duracaoHoje)}` : 'Feito hoje') : null
 
   if (destaque && !aberto && !outroAberto) {
     return (
@@ -150,35 +192,53 @@ function TreinoItem({ treino, letra, userId, destaque, feitoHoje, ultima, aberto
         </div>
         <p className="mt-3 mb-4 text-muted-foreground">
           {ultima ? `Último registro em ${format(parseKey(ultima), "d 'de' MMMM", { locale: ptBR })}.` : 'Primeira vez com este treino.'}
-          {' '}Vai fazer outro? É só tocar em iniciar nele abaixo.
+          {' '}Vai fazer outro? É só tocar em Iniciar nele abaixo.
         </p>
-        <button onClick={onToggle} className="btn-primary w-full h-12"><Play className="h-4 w-4 fill-current" /> Iniciar treino</button>
+        <button onClick={onIniciar ?? onToggle} className="btn-primary w-full h-12"><Play className="h-4 w-4 fill-current" /> Iniciar treino</button>
+        <button onClick={onToggle} className="btn-ghost w-full h-11 mt-1 text-sm"><Eye className="h-4 w-4" strokeWidth={1.75} /> Só ver os exercícios</button>
       </div>
     )
   }
 
   return (
-    <div className={cn('app-card overflow-hidden', !aberto && 'lift')}>
-      <button onClick={onToggle} aria-expanded={aberto} className="w-full text-left p-4 flex items-center gap-4 min-h-[80px]">
-        <span className={cn('h-12 w-12 rounded-2xl flex items-center justify-center text-xl flex-shrink-0',
-          aberto && destaque ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground')}>
-          {feitoHoje ? <Check className="h-6 w-6 text-dieta" strokeWidth={2} /> : letra}
-        </span>
-        <span className="flex-1 min-w-0">
-          <span className="block text-xl tracking-[-0.01em] text-foreground truncate">{treino.titulo}</span>
-          <span className="block text-xs font-medium text-muted-foreground">{feitoHoje ? 'Feito hoje · ' : ''}{meta}</span>
-        </span>
-        {aberto
-          ? <ChevronDown className="h-5 w-5 text-muted-foreground rotate-180" strokeWidth={1.75} />
-          : iniciavel
-            ? <span className="flex-shrink-0 h-10 px-4 rounded-full border border-border flex items-center gap-1.5 text-sm font-medium text-foreground">
-                <Play className="h-3.5 w-3.5 fill-current" /> {feitoHoje ? 'Abrir' : 'Iniciar'}
-              </span>
-            : <ChevronRight className="h-5 w-5 text-muted-foreground" strokeWidth={1.75} />}
-      </button>
+    <div className={cn('app-card overflow-hidden', !aberto && 'lift', emAndamento && 'border-2 border-primary')}>
+      <div className="flex items-center gap-2 pr-3">
+        {/* Tocar no card só abre/fecha para ver; o cronômetro começa no botão Iniciar */}
+        <button onClick={onToggle} aria-expanded={aberto} className="flex-1 min-w-0 text-left p-4 pr-1 flex items-center gap-4 min-h-[80px]">
+          <span className={cn('h-12 w-12 rounded-2xl flex items-center justify-center text-xl flex-shrink-0',
+            emAndamento || (aberto && destaque) ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground')}>
+            {feitoHoje && !emAndamento ? <Check className="h-6 w-6 text-dieta" strokeWidth={2} /> : letra}
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-xl tracking-[-0.01em] text-foreground truncate">{treino.titulo}</span>
+            <span className={cn('block text-xs font-medium truncate', emAndamento ? 'text-foreground tabular-nums' : 'text-muted-foreground')}>
+              {status ? `${status} · ` : ''}{meta}
+            </span>
+          </span>
+          {(aberto || !iniciavel || emAndamento) && (
+            <ChevronDown className={cn('h-5 w-5 text-muted-foreground flex-shrink-0 transition-transform duration-150', aberto ? 'rotate-180' : !iniciavel && '-rotate-90')} strokeWidth={1.75} />
+          )}
+        </button>
+        {iniciavel && !aberto && !emAndamento && onIniciar && (
+          <button onClick={onIniciar}
+            className="press flex-shrink-0 h-11 px-4 rounded-full border border-border flex items-center gap-1.5 text-sm font-medium text-foreground hover:bg-muted">
+            <Play className="h-3.5 w-3.5 fill-current" /> {feitoHoje ? 'De novo' : 'Iniciar'}
+          </button>
+        )}
+      </div>
 
       {aberto && (
         <div className="border-t border-border p-3 space-y-3">
+          {/* Deixa claro se o treino está valendo (cronometrando) ou só aberto para consulta */}
+          {iniciavel && onIniciar && !emAndamento && (
+            <div className="rounded-2xl bg-muted/60 p-4 flex items-center gap-3">
+              <p className="flex-1 text-sm text-muted-foreground">
+                <span className="block font-medium text-foreground">Você está só vendo este treino</span>
+                Inicie para cronometrar o tempo de treino.
+              </p>
+              <button onClick={onIniciar} className="btn-primary h-11 px-5 flex-shrink-0"><Play className="h-4 w-4 fill-current" /> Iniciar</button>
+            </div>
+          )}
           {treino.descricao && <p className="text-muted-foreground px-1">{treino.descricao}</p>}
           <div className="flex items-center gap-3 px-1">
             <p className="flex-1 text-sm text-muted-foreground">Toque no bloco que vai fazer para ver os exercícios.</p>
@@ -188,6 +248,11 @@ function TreinoItem({ treino, letra, userId, destaque, feitoHoje, ultima, aberto
             </button>
           </div>
           <BlocosTreino exercicios={ex} treinoId={treino.id} userId={userId} />
+          {emAndamento && (
+            <button onClick={finalizar} className="btn-primary w-full h-12">
+              <Square className="h-3.5 w-3.5 fill-current" /> Finalizar treino · <span className="tabular-nums">{mmss(seg)}</span>
+            </button>
+          )}
         </div>
       )}
     </div>
