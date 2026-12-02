@@ -10,6 +10,8 @@ import {
 import { TrendingUp, TrendingDown, Minus, Save, ChevronDown, ChevronUp, Loader2, CheckCircle2, Timer } from 'lucide-react'
 import { useDescanso } from '@/components/treinos/Descanso'
 import { IncentivoFlutuante } from '@/components/treinos/MensagemCarga'
+import { AnimacaoExercicio } from '@/components/treinos/AnimacaoExercicio'
+import { MiniaturaExercicio } from '@/components/treinos/MiniaturaExercicio'
 import { mensagemCarga } from '@/lib/incentivo'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -21,6 +23,8 @@ interface Exercicio {
   carga?: string
   observacoes?: string
   categoria?: string | null
+  /** Animação escolhida pelo profissional ('' automático, 'nenhuma', ou id) */
+  animacao?: string | null
 }
 
 interface ProgressaoItem {
@@ -135,10 +139,7 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
         onClick={() => setExpanded(!expanded)}
         className="w-full flex items-center gap-3 p-4 hover:bg-muted/40 transition-colors text-left"
       >
-        <div className="h-7 w-7 rounded-full flex items-center justify-center flex-shrink-0 text-xs font-medium"
-          style={{background:'rgba(232,121,159,0.15)',color: 'var(--rose-text)'}}>
-          {index + 1}
-        </div>
+        <MiniaturaExercicio nome={exercicio.nome} animacao={exercicio.animacao} numero={index + 1} />
 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-foreground">{exercicio.nome}</p>
@@ -171,6 +172,7 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
       {/* Expanded content */}
       {expanded && (
         <div className="border-t border-border p-4 space-y-5 animate-slide-up">
+          <AnimacaoExercicio nome={exercicio.nome} animacao={exercicio.animacao} />
 
           {/* Formulário de registro */}
           <div>

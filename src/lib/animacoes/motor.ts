@@ -1,0 +1,741 @@
+// @ts-nocheck — geometria procedural em JS puro (three.js); tipagem não agrega aqui.
+// Sophit · animações de execução (three.js)
+// Carregado sob demanda (import dinâmico) só quando a aluna abre um exercício.
+// Uma entrada move tudo: a fase da repetição e ∈ [0,1]. Boneca, carga e cabos
+// são posicionados a partir dela (IK de 2 ossos para braços e pernas).
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CATALOGO, repeticao, ritmoDe } from './catalogo';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const Q = () => new THREE.Quaternion();
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// ── Paleta (neutro + rosa da plataforma como único acento) ─────────────
+export const COR = {
+  pele: 0xe0a985, cabelo: 0x4e3024, blusa: 0xa19799, short: 0x382c2f, tenis: 0x3a2e31, sola: 0xf4efef,
+  estrutura: 0x9b9396, escuro: 0x564b4e, estofado: 0x3f3336, chao: 0xe2d6d9, metal: 0xc9c3c5,
+  acento: 0xe8799f, fundo: 0xf5f0f1,
+};
+
+// Materiais PBR: o ambiente de estúdio (RoomEnvironment) dá reflexo suave; metal só na barra.
+const PERFIL = {
+  [COR.pele]: { roughness: 0.62 }, [COR.cabelo]: { roughness: 0.5 },
+  [COR.blusa]: { roughness: 0.9 }, [COR.short]: { roughness: 0.85 },
+  [COR.tenis]: { roughness: 0.7 }, [COR.sola]: { roughness: 0.8 },
+  [COR.estrutura]: { roughness: 0.42, metalness: 0.55 }, [COR.escuro]: { roughness: 0.55, metalness: 0.2 },
+  [COR.estofado]: { roughness: 0.55 }, [COR.chao]: { roughness: 0.95 },
+  [COR.metal]: { roughness: 0.3, metalness: 0.85 }, [COR.acento]: { roughness: 0.45 },
+};
+const mats = new Map();
+function mat(c) {
+  if (!mats.has(c)) mats.set(c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, metalness: 0, ...(PERFIL[c] ?? {}) }));
+  return mats.get(c);
+}
+const mesh = (g, c) => { const m = new THREE.Mesh(g, mat(c)); m.castShadow = true; m.receiveShadow = true; return m; };
+const sph = (r, c, w = 28, h = 20) => mesh(new THREE.SphereGeometry(r, w, h), c);
+const box = (w, h, d, c) => {
+  const r = Math.min(0.03, Math.min(w, h, d) / 2.4);
+  return mesh(new RoundedBoxGeometry(w, h, d, 3, r), c);
+};
+const cyl = (rt, rb, h, c, seg = 24) => mesh(new THREE.CylinderGeometry(rt, rb, h, seg), c);
+const cap = (r, len, c) => mesh(new THREE.CapsuleGeometry(r, len, 8, 18), c);
+
+/** Sólido torneado (LatheGeometry) a partir de um perfil [raio, y]; aceita o perfil em qualquer sentido. */
+function torneado(perfil, c, seg = 28) {
+  const p = perfil[0][1] > perfil[perfil.length - 1][1] ? [...perfil].reverse() : perfil; // y crescente: normais para fora
+  const g = new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(Math.max(r, 0.0005), y)), seg);
+  g.computeVertexNormals();
+  return mesh(g, c);
+}
+/**
+ * Membro afinando de r1 (topo, y=0) para r2 (base, y=−len), com volume muscular
+ * `bojo` centrado em `pico` (0..1 do comprimento). Pontas em meia esfera.
+ */
+function membro(r1, r2, len, c, bojo = 0, pico = 0.35) {
+  const p = [];
+  for (let i = 0; i <= 6; i++) { const a = (i / 6) * Math.PI / 2; p.push([Math.sin(a) * r2, -len - Math.cos(a) * r2]); }
+  for (let i = 13; i >= 1; i--) {
+    const t = i / 14;
+    p.push([lerp(r1, r2, t) + bojo * Math.exp(-(((t - pico) / 0.22) ** 2)), -t * len]);
+  }
+  for (let i = 6; i >= 0; i--) { const a = (i / 6) * Math.PI / 2; p.push([Math.sin(a) * r1, Math.cos(a) * r1]); }
+  return torneado(p, c);
+}
+
+// ── Boneca ─────────────────────────────────────────────────────────────
+// Olha para +X, para cima +Y, direita = +Z. Medidas em metros (~1,65 m).
+export const L = { coxa: 0.42, canela: 0.41, braco: 0.27, antebraco: 0.25, tronco: 0.43, tornozelo: 0.07 };
+
+function makeFigure() {
+  const raiz = new THREE.Group();            // pelve
+  // Short: quadril arredondado (torneado e achatado na frente/trás)
+  const short = torneado([[0.0005, 0.085], [0.1, 0.08], [0.118, 0.04], [0.132, -0.01], [0.135, -0.05], [0.125, -0.09], [0.07, -0.115], [0.0005, -0.12]], COR.short);
+  short.scale.set(0.82, 1, 1.32); raiz.add(short);
+
+  const coluna = new THREE.Group(); raiz.add(coluna);
+  // Tronco feminino: cintura marcada, costelas, busto e ombros
+  const tronco = torneado([
+    [0.0005, 0.0], [0.105, 0.02], [0.1, 0.1], [0.092, 0.16], [0.102, 0.24], [0.114, 0.3], [0.118, 0.34],
+    [0.112, 0.39], [0.1, 0.43], [0.075, 0.47], [0.045, 0.495], [0.0005, 0.5],
+  ].map(([r, y]) => [r, y]), COR.blusa);
+  tronco.scale.set(0.78, 1, 1.42); coluna.add(tronco);
+  const faixa = torneado([[0.0005, 0.06], [0.104, 0.055], [0.106, 0.035], [0.104, 0.015], [0.0005, 0.01]], COR.short);
+  faixa.scale.set(0.8, 1, 1.36); coluna.add(faixa); // cós do short
+  const pescoco = cyl(0.037, 0.043, 0.1, COR.pele, 20); pescoco.position.y = 0.5; coluna.add(pescoco);
+
+  const cabeca = new THREE.Group(); cabeca.position.y = 0.61; coluna.add(cabeca);
+  const rosto = sph(0.096, COR.pele, 32, 24); rosto.scale.set(1.04, 1.12, 0.94); cabeca.add(rosto);
+  const queixo = sph(0.06, COR.pele, 20, 14); queixo.position.set(0.035, -0.06, 0); queixo.scale.set(1, 0.8, 1.05); cabeca.add(queixo);
+  const cabelo = mesh(new THREE.SphereGeometry(0.104, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.58), COR.cabelo);
+  cabelo.rotation.z = 0.62; cabelo.position.set(-0.008, 0.008, 0); cabelo.scale.set(1.04, 1.12, 0.99); cabeca.add(cabelo);
+  const franja = mesh(new THREE.SphereGeometry(0.1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.3), COR.cabelo);
+  franja.rotation.z = -0.55; franja.position.set(0.004, 0.012, 0); franja.scale.set(1.02, 1.1, 0.99); cabeca.add(franja);
+  const prende = cyl(0.026, 0.026, 0.02, COR.escuro, 16); prende.position.set(-0.112, 0.045, 0); prende.rotation.z = Math.PI / 2 - 0.5; cabeca.add(prende);
+  const rabo = torneado([[0.0005, 0.02], [0.03, 0.01], [0.038, -0.03], [0.034, -0.09], [0.018, -0.14], [0.0005, -0.16]], COR.cabelo);
+  rabo.position.set(-0.125, 0.04, 0); rabo.rotation.z = -0.55; cabeca.add(rabo);
+  for (const s of [-1, 1]) { const o = sph(0.016, COR.pele, 10, 8); o.scale.set(0.6, 1, 0.5); o.position.set(-0.005, -0.01, s * 0.09); cabeca.add(o); }
+  const nariz = sph(0.014, COR.pele, 10, 8); nariz.position.set(0.098, -0.012, 0); nariz.scale.set(1, 1.3, 0.9); cabeca.add(nariz);
+
+  const bracos = [-1, 1].map(s => {
+    const ombro = new THREE.Group(); ombro.position.set(0, 0.43, s * 0.165); coluna.add(ombro);
+    const manga = sph(0.052, COR.blusa); manga.scale.set(1.02, 0.95, 1.02); manga.position.y = -0.012; ombro.add(manga);
+    const b = membro(0.044, 0.033, L.braco, COR.pele, 0.006, 0.3); ombro.add(b);
+    const cotovelo = new THREE.Group(); cotovelo.position.y = -L.braco; ombro.add(cotovelo);
+    const a = membro(0.034, 0.024, L.antebraco, COR.pele, 0.006, 0.22); cotovelo.add(a);
+    const punho = new THREE.Group(); punho.position.y = -L.antebraco; cotovelo.add(punho);
+    const mao = sph(0.034, COR.pele, 18, 14); mao.scale.set(0.95, 1.35, 0.95); mao.position.y = -0.035; punho.add(mao);
+    return { s, ombro, cotovelo, punho };
+  });
+
+  const pernas = [-1, 1].map(s => {
+    const quadril = new THREE.Group(); quadril.position.set(0, -0.03, s * 0.09); raiz.add(quadril);
+    const sh = membro(0.082, 0.07, 0.15, COR.short); quadril.add(sh);       // perna do short
+    const c = membro(0.072, 0.046, L.coxa, COR.pele, 0.01, 0.3); quadril.add(c);
+    const joelho = new THREE.Group(); joelho.position.y = -L.coxa; quadril.add(joelho);
+    const k = membro(0.047, 0.028, L.canela, COR.pele, 0.012, 0.28); joelho.add(k);  // panturrilha
+    const tornozelo = new THREE.Group(); tornozelo.position.y = -L.canela; joelho.add(tornozelo);
+    const tenis = box(0.2, 0.07, 0.088, COR.tenis); tenis.position.set(0.048, -0.032, 0); tornozelo.add(tenis);
+    const bico = sph(0.044, COR.tenis, 16, 12); bico.scale.set(1.1, 0.8, 1); bico.position.set(0.13, -0.04, 0); tornozelo.add(bico);
+    const sola = box(0.225, 0.02, 0.095, COR.sola); sola.position.set(0.05, -0.068, 0); tornozelo.add(sola);
+    const meia = cyl(0.032, 0.034, 0.04, COR.sola, 16); meia.position.y = 0.01; tornozelo.add(meia);
+    return { s, quadril, joelho, tornozelo };
+  });
+
+  const fig = { raiz, coluna, cabeca, bracos, pernas };
+  fig.resetar = () => {
+    raiz.position.set(0, 0.93, 0); raiz.quaternion.identity(); coluna.quaternion.identity(); cabeca.quaternion.identity();
+    for (const b of bracos) { b.ombro.quaternion.identity(); b.cotovelo.quaternion.identity(); b.punho.quaternion.identity(); }
+    for (const p of pernas) { p.quadril.quaternion.identity(); p.joelho.quaternion.identity(); p.tornozelo.quaternion.identity(); }
+  };
+  return fig;
+}
+
+// ── IK de 2 ossos (mundo) ──────────────────────────────────────────────
+const BAIXO = V(0, -1, 0);
+const _a = V(), _u = V(), _w = V(), _m = V(), _e = V(), _d1 = V(), _d2 = V();
+const _pq = Q(), _q1 = Q(), _q2 = Q();
+function ik(j1, j2, L1, L2, alvo, polo) {
+  j1.parent.updateWorldMatrix(true, false);
+  j1.getWorldPosition(_a);
+  _u.copy(alvo).sub(_a);
+  let d = _u.length();
+  _u.divideScalar(d || 1);
+  d = clamp(d, Math.abs(L1 - L2) + 1e-3, L1 + L2 - 1e-4);
+  const ang = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
+  _w.copy(polo).sub(_a); _w.addScaledVector(_u, -_w.dot(_u));
+  if (_w.lengthSq() < 1e-9) _w.set(0, 0, 1); _w.normalize();
+  _m.copy(_a).addScaledVector(_u, Math.cos(ang) * L1).addScaledVector(_w, Math.sin(ang) * L1);
+  _e.copy(_a).addScaledVector(_u, d);
+  _d1.copy(_m).sub(_a).normalize(); _d2.copy(_e).sub(_m).normalize();
+  j1.parent.getWorldQuaternion(_pq);
+  _q1.setFromUnitVectors(BAIXO, _d1);
+  j1.quaternion.copy(_pq).invert().multiply(_q1);
+  _q2.setFromUnitVectors(BAIXO, _d2);
+  j2.quaternion.copy(_q1).invert().multiply(_q2);
+  j1.updateMatrixWorld(true);
+}
+function quatMundo(j, qMundo) {
+  j.parent.updateWorldMatrix(true, false);
+  j.parent.getWorldQuaternion(_pq);
+  j.quaternion.copy(_pq).invert().multiply(qMundo);
+  j.updateMatrixWorld(true);
+}
+const qPe = (pitch = 0, yaw = 0) => Q().setFromEuler(new THREE.Euler(0, yaw, pitch, 'YZX'));
+const qDe = (x, y) => { // base com eixo X local → x, eixo Y local → y (mundo)
+  const z = V().crossVectors(x, y).normalize(); const yy = V().crossVectors(z, x).normalize();
+  return Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x.clone().normalize(), yy, z));
+};
+
+function pernasIK(fig, tornozelos, polos, pes) {
+  fig.pernas.forEach((p, i) => {
+    ik(p.quadril, p.joelho, L.coxa, L.canela, tornozelos[i], polos[i]);
+    quatMundo(p.tornozelo, pes[i]);
+  });
+}
+function bracosIK(fig, maos, polos) {
+  fig.bracos.forEach((b, i) => ik(b.ombro, b.cotovelo, L.braco, L.antebraco, maos[i], polos[i]));
+}
+const local = (obj, x, y, z) => obj.localToWorld(V(x, y, z));
+const ombroMundo = (fig, i) => fig.bracos[i].ombro.getWorldPosition(V());
+const quadrilMundo = (fig, i) => fig.pernas[i].quadril.getWorldPosition(V());
+function pose(fig, pos, rotZ = 0, colunaZ = 0, rotY = 0) {
+  fig.resetar();
+  fig.raiz.position.copy(pos);
+  fig.raiz.rotation.set(0, rotY, rotZ);
+  fig.coluna.rotation.set(0, 0, colunaZ);
+  fig.raiz.updateMatrixWorld(true);
+}
+const S = [-1, 1]; // lado esquerdo (−Z), direito (+Z)
+
+// ── Peças de equipamento ───────────────────────────────────────────────
+/** Anilha torneada: aro grosso, face rebaixada e cubo central. Eixo ao longo de Z. */
+function anilha(R, t, cor = COR.acento) {
+  const h = t / 2;
+  const m = torneadoLaco([
+    [0.026, -h], [0.058, -h], [0.066, -h * 0.55], [R * 0.8, -h * 0.55], [R * 0.88, -h], [R - 0.01, -h], [R, -h * 0.6],
+    [R, h * 0.6], [R - 0.01, h], [R * 0.88, h], [R * 0.8, h * 0.55], [0.066, h * 0.55], [0.058, h], [0.026, h], [0.026, -h],
+  ], cor);
+  m.rotation.x = Math.PI / 2;
+  return m;
+}
+/** Perfil fechado (laço) percorrido: base para fora, aro para cima, topo para dentro, furo para baixo. */
+function torneadoLaco(perfil, c, seg = 36) {
+  const g = new THREE.LatheGeometry(perfil.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+  g.computeVertexNormals();
+  return mesh(g, c);
+}
+function barra(comp = 1.5, rDisco = 0.19) {
+  const g = new THREE.Group();
+  const b = cyl(0.014, 0.014, comp - 0.4, COR.metal, 16); b.rotation.x = Math.PI / 2; g.add(b);
+  for (const s of S) {
+    const luva = cyl(0.025, 0.025, 0.22, COR.metal, 18); luva.rotation.x = Math.PI / 2; luva.position.z = s * (comp / 2 - 0.11); g.add(luva);
+    const d1 = anilha(rDisco, 0.055); d1.position.z = s * (comp / 2 - 0.19); g.add(d1);
+    const d2 = anilha(rDisco * 0.72, 0.045); d2.position.z = s * (comp / 2 - 0.135); g.add(d2);
+    const tr = cyl(0.034, 0.034, 0.03, COR.escuro, 16); tr.rotation.x = Math.PI / 2; tr.position.z = s * (comp / 2 - 0.235); g.add(tr);
+  }
+  return g;
+}
+function halter() {
+  const g = new THREE.Group();
+  const p = cyl(0.015, 0.015, 0.14, COR.metal, 14); p.rotation.x = Math.PI / 2; g.add(p);
+  for (const s of S) {
+    const c = cyl(0.05, 0.05, 0.06, COR.acento, 6); c.rotation.x = Math.PI / 2; c.rotation.y = Math.PI / 6; c.position.z = s * 0.1; g.add(c);
+    const anel = cyl(0.022, 0.022, 0.012, COR.metal, 14); anel.rotation.x = Math.PI / 2; anel.position.z = s * 0.066; g.add(anel);
+  }
+  return g;
+}
+function cabo(cor = COR.escuro, r = 0.006) {
+  const m = cyl(r, r, 1, cor, 8);
+  m.ligar = (a, b) => {
+    const d = V().subVectors(b, a); const len = d.length();
+    m.position.copy(a).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
+    m.scale.set(1, Math.max(len, 1e-4), 1);
+  };
+  return m;
+}
+function tubo(a, b, r = 0.025, c = COR.estrutura) { const m = cabo(c, r); m.ligar(a, b); return m; }
+function sombra(raio = 0.55) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const x = cv.getContext('2d'); const g = x.createRadialGradient(64, 64, 4, 64, 64, 64);
+  g.addColorStop(0, 'rgba(60,40,45,0.28)'); g.addColorStop(1, 'rgba(60,40,45,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(cv);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(raio * 2, raio * 2),
+    new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.001; m.scale.set(1.5, 1, 1);
+  return m;
+}
+function banco(x0, x1, alt, larg = 0.3, cor = COR.estofado) {
+  const g = new THREE.Group();
+  const t = box(x1 - x0, 0.07, larg, cor); t.position.set((x0 + x1) / 2, alt - 0.035, 0); g.add(t);
+  for (const x of [x0 + 0.08, x1 - 0.08]) { const p = box(0.05, alt - 0.07, 0.05, COR.estrutura); p.position.set(x, (alt - 0.07) / 2, 0); g.add(p); const pe = box(0.06, 0.03, larg + 0.06, COR.escuro); pe.position.set(x, 0.015, 0); g.add(pe); }
+  return g;
+}
+
+// ── Exercícios ─────────────────────────────────────────────────────────
+// build(cena, fig) → props;  pose(fig, props, e, t)
+const POSES = [
+  {
+    id: 'agachamento',
+    cam: { pos: [3.1, 1.45, 1.9], alvo: [-0.05, 0.82, 0] },
+    build(c) { const b = barra(1.55); c.add(b); return { b }; },
+    pose(f, P, e) {
+      pose(f, V(lerp(0, -0.2, e), lerp(0.93, 0.55, e), 0), -0.12 * e, -(0.12 + 0.42 * e));
+      pernasIK(f, S.map(s => V(0.03, 0.07, s * 0.16)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0, s * 0.45))), S.map(s => qPe(0, -s * 0.28)));
+      f.coluna.updateMatrixWorld(true);
+      P.b.position.copy(local(f.coluna, -0.07, 0.47, 0)); f.coluna.getWorldQuaternion(P.b.quaternion);
+      bracosIK(f, S.map(s => local(f.coluna, -0.06, 0.47, s * 0.36)), S.map(s => local(f.coluna, -0.45, 0.05, s * 0.6)));
+    },
+  },
+  {
+    id: 'legpress',
+    cam: { pos: [1.3, 1.5, 3.4], alvo: [0.45, 0.7, 0] },
+    build(c) {
+      const d = V(1, 1, 0).normalize(), u = V(-1, 1, 0).normalize();
+      // assento e encosto
+      const g = new THREE.Group(); c.add(g);
+      const assento = box(0.42, 0.08, 0.5, COR.estofado); assento.position.set(-0.02, 0.3, 0); assento.rotation.z = 0.35; g.add(assento);
+      const encosto = box(0.08, 0.7, 0.5, COR.estofado); encosto.position.set(-0.36, 0.62, 0); encosto.rotation.z = 0.75; g.add(encosto);
+      const base = box(1.7, 0.06, 0.7, COR.escuro); base.position.set(0.45, 0.03, 0); g.add(base);
+      const ap = box(0.06, 0.28, 0.06, COR.estrutura); ap.position.set(-0.05, 0.14, 0); g.add(ap);
+      for (const s of S) {
+        g.add(tubo(V(0.07, 0.06, s * 0.3), V(1.32, 1.31, s * 0.3), 0.03));
+        g.add(tubo(V(1.32, 0.06, s * 0.3), V(1.32, 1.31, s * 0.3), 0.025, COR.escuro));
+        const al = box(0.05, 0.12, 0.05, COR.escuro); al.position.set(0.02, 0.47, s * 0.3); g.add(al);
+      }
+      const treno = new THREE.Group(); c.add(treno);
+      const placa = box(0.04, 0.46, 0.56, COR.acento); treno.add(placa);
+      const carro = box(0.1, 0.34, 0.66, COR.acento); carro.position.set(0.07, -0.17, 0); treno.add(carro);
+      for (const s of S) {
+        const pat = box(0.08, 0.06, 0.06, COR.escuro); pat.position.set(0.07, -0.33, s * 0.3); treno.add(pat);
+        const h = cyl(0.025, 0.025, 0.2, COR.escuro, 12); h.rotation.x = Math.PI / 2; h.position.set(0.1, -0.12, s * 0.42); treno.add(h);
+        const disco = cyl(0.14, 0.14, 0.045, COR.acento, 24); disco.rotation.x = Math.PI / 2; disco.position.set(0.1, -0.12, s * 0.47); treno.add(disco);
+      }
+      treno.quaternion.copy(qDe(d, u)); // X local → d (perpendicular à placa), Y local → u
+      return { treno, d, u };
+    },
+    pose(f, P, e) {
+      pose(f, V(0, 0.42, 0), 0.78, 0.05);
+      const h = quadrilMundo(f, 1); h.z = 0;
+      const dist = lerp(0.78, 0.45, e);
+      const placa = h.clone().addScaledVector(P.d, dist).add(V(0, 0.06, 0));
+      P.treno.position.copy(placa);
+      const qp = qDe(P.u, P.d.clone().negate());
+      pernasIK(f, S.map(s => placa.clone().addScaledVector(P.d, -0.095).addScaledVector(P.u, 0.0).add(V(0, 0, s * 0.15))),
+        S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(0.2, 1, s * 0.35))), S.map(() => qp));
+      bracosIK(f, S.map(s => V(0.06, 0.47, s * 0.3)), S.map(s => ombroMundo(f, (s + 1) / 2).add(V(-0.1, -0.6, s * 0.5))));
+    },
+  },
+  {
+    id: 'extensora',
+    cam: { pos: [1.2, 1.25, 3.2], alvo: [0.3, 0.72, 0] },
+    build(c) { return maquinaSentada(c, 'extensora'); },
+    pose(f, P, e) { poseSentadoCadeira(f, P, lerp(-1.5, -0.08, e), +1); },
+  },
+  {
+    id: 'flexora',
+    cam: { pos: [1.2, 1.25, 3.2], alvo: [0.3, 0.72, 0] },
+    build(c) { return maquinaSentada(c, 'flexora'); },
+    pose(f, P, e) { poseSentadoCadeira(f, P, lerp(-0.12, -1.65, e), -1); },
+  },
+  {
+    id: 'supino',
+    cam: { pos: [2.3, 1.95, 1.9], alvo: [-0.22, 0.62, 0] },
+    build(c) {
+      c.add(banco(-0.98, 0.28, 0.43, 0.3));
+      for (const s of S) { c.add(tubo(V(-0.4, 0, s * 0.56), V(-0.4, 1.25, s * 0.56), 0.025)); const g = box(0.08, 0.04, 0.05, COR.escuro); g.position.set(-0.36, 1.06, s * 0.56); c.add(g); const p = box(0.4, 0.03, 0.06, COR.escuro); p.position.set(-0.4, 0.015, s * 0.56); c.add(p); }
+      const b = barra(1.6); c.add(b); return { b };
+    },
+    pose(f, P, e) {
+      pose(f, V(0.05, 0.535, 0), Math.PI / 2, 0);
+      pernasIK(f, S.map(s => V(0.62, 0.07, s * 0.26)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(0.4, 1, s * 0.3))), S.map(s => qPe(0, -s * 0.2)));
+      const y = lerp(1.02, 0.72, e), x = lerp(-0.37, -0.28, e);
+      P.b.position.set(x, y, 0); P.b.quaternion.identity();
+      bracosIK(f, S.map(s => V(x, y, s * 0.34)), S.map(s => ombroMundo(f, (s + 1) / 2).add(V(0.15, -0.5, s * 0.7))));
+      quatMundo(f.cabeca, Q().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2)));
+    },
+  },
+  {
+    id: 'remada',
+    cam: { pos: [0.85, 1.25, 3.4], alvo: [0.38, 0.6, 0], alt: 2.35 },
+    build(c) {
+      c.add(banco(-0.35, 0.3, 0.38, 0.34));
+      const col = box(0.12, 1.1, 0.3, COR.estrutura); col.position.set(1.02, 0.55, 0); c.add(col);
+      const pl = box(0.04, 0.3, 0.42, COR.escuro); pl.position.set(0.84, 0.3, 0); pl.rotation.z = 0.25; c.add(pl);
+      const base = box(1.5, 0.05, 0.45, COR.escuro); base.position.set(0.35, 0.025, 0); c.add(base);
+      const roda = cyl(0.05, 0.05, 0.04, COR.escuro, 16); roda.rotation.x = Math.PI / 2; roda.position.set(0.95, 0.62, 0); c.add(roda);
+      const pega = new THREE.Group(); const t = box(0.04, 0.04, 0.2, COR.acento); pega.add(t); for (const s of S) { const h = cyl(0.016, 0.016, 0.12, COR.acento, 10); h.position.set(-0.02, -0.04, s * 0.09); h.rotation.z = 0.4; pega.add(h); } c.add(pega);
+      const fio = cabo(); c.add(fio);
+      return { pega, fio, roda: V(0.92, 0.62, 0) };
+    },
+    pose(f, P, e) {
+      pose(f, V(0, 0.48, 0), 0, lerp(-0.38, 0.1, e));
+      const qp = qPe(Math.PI / 2 - 0.25, 0);
+      pernasIK(f, S.map(s => V(0.73, 0.33, s * 0.12)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(0.3, 1, s * 0.2))), S.map(() => qp));
+      const m = V(lerp(0.6, 0.22, e), lerp(0.66, 0.68, e), 0);
+      P.pega.position.copy(m);
+      bracosIK(f, S.map(s => m.clone().add(V(-0.02, -0.04, s * 0.09))), S.map(s => ombroMundo(f, (s + 1) / 2).add(V(-0.6, -0.25, s * 0.35))));
+      P.fio.ligar(P.roda, m.clone().add(V(0.02, 0, 0)));
+    },
+  },
+  {
+    id: 'puxada',
+    cam: { pos: [2.9, 1.45, 2.5], alvo: [0.0, 1.1, 0] },
+    build(c) {
+      const assento = box(0.4, 0.08, 0.42, COR.estofado); assento.position.set(0, 0.44, 0); c.add(assento);
+      const rolo = cyl(0.06, 0.06, 0.5, COR.estofado, 16); rolo.rotation.x = Math.PI / 2; rolo.position.set(0.32, 0.72, 0); c.add(rolo);
+      c.add(tubo(V(0.2, 0, 0), V(0.2, 0.44, 0), 0.03));
+      c.add(tubo(V(-0.42, 0, 0), V(-0.42, 2.2, 0), 0.05));
+      c.add(tubo(V(-0.42, 2.2, 0), V(0.12, 2.2, 0), 0.04));
+      c.add(tubo(V(0.2, 0.72, 0), V(0.32, 0.72, 0), 0.025));
+      c.add(tubo(V(0.2, 0.44, 0), V(0.2, 0.72, 0), 0.025));
+      const base = box(1.0, 0.04, 0.5, COR.escuro); base.position.set(-0.05, 0.02, 0); c.add(base);
+      const b = new THREE.Group(); const bb = cyl(0.016, 0.016, 1.15, COR.acento, 12); bb.rotation.x = Math.PI / 2; b.add(bb);
+      for (const s of S) { const p = cyl(0.016, 0.016, 0.12, COR.acento, 10); p.rotation.x = Math.PI / 2 + s * 0.6; p.position.set(0, -0.03, s * 0.6); b.add(p); }
+      c.add(b); const fio = cabo(); c.add(fio);
+      return { b, fio };
+    },
+    pose(f, P, e) {
+      pose(f, V(0, 0.56, 0), 0, 0.12 + 0.08 * e);
+      pernasIK(f, S.map(s => V(0.5, 0.07, s * 0.16)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0.3, s * 0.25))), S.map(() => qPe()));
+      const m = V(lerp(0.02, 0.1, e), lerp(1.43, 1.08, e), 0);
+      P.b.position.copy(m);
+      bracosIK(f, S.map(s => m.clone().add(V(0, 0, s * 0.38))), S.map(s => ombroMundo(f, (s + 1) / 2).add(V(-0.2, -0.5, s * 0.8))));
+      P.fio.ligar(m, V(0.12, 2.2, 0));
+    },
+  },
+  {
+    id: 'desenvolvimento',
+    cam: { pos: [3.0, 1.45, 1.6], alvo: [0, 1.0, 0] },
+    build(c) {
+      const a = box(0.4, 0.08, 0.42, COR.estofado); a.position.set(0.02, 0.44, 0); c.add(a);
+      const enc = box(0.08, 0.72, 0.36, COR.estofado); enc.position.set(-0.17, 0.86, 0); enc.rotation.z = 0.06; c.add(enc);
+      c.add(tubo(V(0, 0, 0), V(0, 0.42, 0), 0.03)); c.add(tubo(V(-0.22, 0, 0), V(-0.22, 0.6, 0), 0.03));
+      const base = box(0.7, 0.04, 0.4, COR.escuro); base.position.set(-0.05, 0.02, 0); c.add(base);
+      const hs = S.map(() => { const h = halter(); c.add(h); return h; });
+      return { hs };
+    },
+    pose(f, P, e) {
+      pose(f, V(0, 0.54, 0), 0, 0.06);
+      pernasIK(f, S.map(s => V(0.46, 0.07, s * 0.2)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0.3, s * 0.35))), S.map(s => qPe(0, -s * 0.2)));
+      const maos = S.map(s => V(lerp(0.04, 0.02, e), lerp(1.12, 1.5, e), s * lerp(0.37, 0.2, e)));
+      maos.forEach((m, i) => { P.hs[i].position.copy(m); P.hs[i].quaternion.identity(); });
+      bracosIK(f, maos, S.map(s => ombroMundo(f, (s + 1) / 2).add(V(-0.05, -0.35, s * 0.8))));
+    },
+  },
+  {
+    id: 'rosca',
+    cam: { pos: [2.2, 1.35, 2.7], alvo: [0.08, 0.95, 0] },
+    build(c) { const hs = S.map(() => { const h = halter(); c.add(h); return h; }); return { hs }; },
+    pose(f, P, e) {
+      pose(f, V(0, 0.93, 0), 0, 0);
+      pernasIK(f, S.map(s => V(0.0, 0.07, s * 0.13)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0, 0))), S.map(s => qPe(0, -s * 0.1)));
+      const th = lerp(0.15, 2.35, e);
+      const maos = S.map((s, i) => { const o = ombroMundo(f, i); const cot = o.clone().add(V(0.03, -0.27, s * 0.03)); return cot.add(V(Math.sin(th) * 0.25, -Math.cos(th) * 0.25, 0)); });
+      maos.forEach((m, i) => { P.hs[i].position.copy(m); P.hs[i].quaternion.identity(); });
+      bracosIK(f, maos, S.map((s, i) => ombroMundo(f, i).add(V(-0.6, -0.27, s * 0.05))));
+    },
+  },
+  {
+    id: 'triceps',
+    cam: { pos: [1.9, 1.45, 3.0], alvo: [0.2, 1.0, 0], alt: 2.3 },
+    build(c) {
+      c.add(tubo(V(0.62, 0, 0), V(0.62, 2.15, 0), 0.06));
+      c.add(tubo(V(0.62, 2.1, 0), V(0.42, 2.1, 0), 0.03));
+      const base = box(0.4, 0.04, 0.5, COR.escuro); base.position.set(0.62, 0.02, 0); c.add(base);
+      const fio = cabo(); c.add(fio);
+      const cordas = S.map(() => { const k = cabo(COR.acento, 0.014); c.add(k); return k; });
+      const no = sph(0.025, COR.acento, 10, 8); c.add(no);
+      return { fio, cordas, no };
+    },
+    pose(f, P, e) {
+      pose(f, V(0, 0.93, 0), 0, -0.2);
+      pernasIK(f, S.map(s => V(0.0, 0.07, s * 0.14)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0, 0))), S.map(() => qPe()));
+      f.coluna.updateMatrixWorld(true);
+      const ph = lerp(2.0, 0.12, e);
+      const maos = S.map(s => { const cot = local(f.coluna, 0.07, 0.17, s * 0.2); return cot.add(V(Math.sin(ph) * 0.25, -Math.cos(ph) * 0.25, -s * 0.04 + s * 0.05 * e)); });
+      bracosIK(f, maos, S.map((s, i) => ombroMundo(f, i).add(V(-0.6, -0.2, s * 0.1))));
+      const meio = maos[0].clone().add(maos[1]).multiplyScalar(0.5);
+      const no = meio.clone().lerp(V(0.42, 2.1, 0), 0.12 / meio.distanceTo(V(0.42, 2.1, 0)));
+      P.no.position.copy(no);
+      maos.forEach((m, i) => P.cordas[i].ligar(no, m.clone().add(V(0, -0.03, 0))));
+      P.fio.ligar(no, V(0.42, 2.1, 0));
+    },
+  },
+  {
+    id: 'lateral',
+    cam: { pos: [3.4, 1.45, 0.9], alvo: [0, 1.12, 0] },
+    build(c) { const hs = S.map(() => { const h = halter(); c.add(h); return h; }); return { hs }; },
+    pose(f, P, e) {
+      pose(f, V(0, 0.93, 0), 0, -0.04);
+      pernasIK(f, S.map(s => V(0.0, 0.07, s * 0.14)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0, 0))), S.map(s => qPe(0, -s * 0.1)));
+      const a = lerp(0.12, 1.45, e);
+      const maos = S.map((s, i) => ombroMundo(f, i).add(V(0.07, -Math.cos(a) * 0.49, s * Math.sin(a) * 0.49)));
+      maos.forEach((m, i) => { P.hs[i].position.copy(m); P.hs[i].quaternion.setFromEuler(new THREE.Euler(0, Math.PI / 2, 0)); });
+      bracosIK(f, maos, S.map((s, i) => ombroMundo(f, i).add(V(-0.5, -0.1, s * 0.25))));
+    },
+  },
+  {
+    id: 'voador',
+    cam: { pos: [2.7, 2.0, 1.4], alvo: [0.08, 0.98, 0] },
+    build(c) {
+      const a = box(0.4, 0.08, 0.42, COR.estofado); a.position.set(0.02, 0.44, 0); c.add(a);
+      const enc = box(0.08, 0.8, 0.4, COR.estofado); enc.position.set(-0.17, 0.9, 0); c.add(enc);
+      c.add(tubo(V(-0.3, 0, 0), V(-0.3, 1.75, 0), 0.05)); c.add(tubo(V(-0.3, 1.72, 0), V(0, 1.72, 0), 0.03));
+      c.add(tubo(V(0, 0, 0), V(0, 0.42, 0), 0.03));
+      const base = box(0.8, 0.04, 0.5, COR.escuro); base.position.set(-0.1, 0.02, 0); c.add(base);
+      const pegas = S.map(() => { const p = cyl(0.03, 0.03, 0.24, COR.acento, 14); c.add(p); return p; });
+      const hastes = S.map(() => { const h = cabo(COR.escuro, 0.014); c.add(h); return h; });
+      return { pegas, hastes };
+    },
+    pose(f, P, e) {
+      pose(f, V(0, 0.55, 0), 0, 0.02);
+      pernasIK(f, S.map(s => V(0.46, 0.07, s * 0.2)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0.3, s * 0.35))), S.map(s => qPe(0, -s * 0.2)));
+      const b = lerp(1.3, 0.12, e);
+      const maos = S.map((s, i) => { const o = ombroMundo(f, i); return V(o.x + 0.02 + Math.cos(b) * 0.4, o.y - 0.02, s * (0.1 + Math.sin(b) * 0.42)); });
+      maos.forEach((m, i) => { P.pegas[i].position.copy(m); P.hastes[i].ligar(V(-0.0, 1.72, S[i] * 0.16), m.clone().add(V(0, 0.11, 0))); });
+      bracosIK(f, maos, S.map((s, i) => ombroMundo(f, i).add(V(-0.1, -0.6, s * 0.35))));
+    },
+  },
+  {
+    id: 'stiff',
+    cam: { pos: [2.6, 1.25, 2.3], alvo: [0.05, 0.75, 0] },
+    build(c) { const b = barra(1.55); c.add(b); return { b }; },
+    pose(f, P, e) {
+      pose(f, V(lerp(0, -0.15, e), lerp(0.93, 0.89, e), 0), -0.95 * e, -0.28 * e);
+      pernasIK(f, S.map(s => V(0.0, 0.07, s * 0.13)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0, 0))), S.map(() => qPe()));
+      f.coluna.updateMatrixWorld(true);
+      const om = S.map((s, i) => ombroMundo(f, i));
+      const m = V((om[0].x + om[1].x) / 2 + 0.03, (om[0].y + om[1].y) / 2 - 0.49, 0);
+      P.b.position.copy(m); P.b.quaternion.identity();
+      bracosIK(f, S.map(s => m.clone().add(V(0, 0, s * 0.22))), S.map((s, i) => om[i].clone().add(V(-0.5, 0, s * 0.2))));
+    },
+  },
+  {
+    id: 'pelvica',
+    cam: { pos: [1.6, 1.35, 2.9], alvo: [-0.05, 0.4, 0] },
+    build(c) {
+      const bc = box(0.36, 0.42, 1.0, COR.estofado); bc.position.set(-0.62, 0.21, 0); c.add(bc);
+      const b = barra(1.45, 0.16); c.add(b);
+      const m = box(0.06, 0.06, 0.24, COR.chao); m.visible = false; c.add(m);
+      return { b };
+    },
+    pose(f, P, e) {
+      const C = V(-0.44, 0.5, 0);
+      const y = lerp(0.24, 0.52, e);
+      const x = C.x + Math.sqrt(Math.max(0, L.tronco * L.tronco - (y - C.y) ** 2));
+      const dir = C.clone().sub(V(x, y, 0));
+      pose(f, V(x, y, 0), Math.atan2(-dir.x, dir.y), 0);
+      quatMundo(f.cabeca, Q().setFromEuler(new THREE.Euler(0, 0, Math.atan2(-dir.x, dir.y) * 0.55)));
+      pernasIK(f, S.map(s => V(0.42, 0.07, s * 0.17)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(0.3, 1, s * 0.4))), S.map(s => qPe(0, -s * 0.15)));
+      const bp = local(f.raiz, 0.15, 0.0, 0);
+      P.b.position.copy(bp); P.b.quaternion.identity();
+      bracosIK(f, S.map(s => bp.clone().add(V(0, 0.015, s * 0.3))), S.map((s, i) => ombroMundo(f, i).add(V(0.1, -0.3, s * 0.6))));
+    },
+  },
+  {
+    id: 'afundo',
+    cam: { pos: [0.6, 1.25, 3.5], alvo: [-0.1, 0.7, 0] },
+    build(c) { const hs = S.map(() => { const h = halter(); c.add(h); return h; }); return { hs }; },
+    pose(f, P, e) {
+      pose(f, V(-0.1, lerp(0.75, 0.47, e), 0), 0, 0.02);
+      const p = lerp(0.55, 0.85, e);
+      const ponta = V(-0.48, 0.03, 0.11);
+      const tornTras = V(ponta.x - 0.14 * Math.cos(p), ponta.y + 0.14 * Math.sin(p) + 0.05, ponta.z);
+      pernasIK(f, [V(0.27, 0.07, -0.11), tornTras],
+        [quadrilMundo(f, 0).add(V(1, 0, -0.1)), quadrilMundo(f, 1).add(V(1, -0.6, 0.05))],
+        [qPe(0, 0.05), qPe(-p, 0)]);
+      const maos = S.map((s, i) => ombroMundo(f, i).add(V(0.0, -0.5, s * 0.06)));
+      maos.forEach((m, i) => { P.hs[i].position.copy(m); P.hs[i].quaternion.setFromEuler(new THREE.Euler(0, Math.PI / 2, 0)); });
+      bracosIK(f, maos, S.map((s, i) => ombroMundo(f, i).add(V(-0.6, -0.2, s * 0.15))));
+    },
+  },
+  {
+    id: 'panturrilha',
+    cam: { pos: [1.5, 1.25, 3.4], alvo: [0.12, 0.88, 0] },
+    build(c) {
+      const deg = box(0.36, 0.12, 0.6, COR.acento); deg.position.set(0.28, 0.06, 0); deg.material = mat(COR.escuro); c.add(deg);
+      for (const s of S) c.add(tubo(V(0.48, 0, s * 0.28), V(0.48, 1.08, s * 0.28), 0.022));
+      c.add(tubo(V(0.48, 1.06, -0.32), V(0.48, 1.06, 0.32), 0.022));
+      return {};
+    },
+    pose(f, P, e) {
+      const p = lerp(-0.28, 0.5, e);
+      const ponta = V(0.16, 0.12, 0); // apoio da ponta do pé na borda do degrau
+      const torn = V(ponta.x - 0.13 * Math.cos(p) + 0.065 * Math.sin(p), ponta.y + 0.13 * Math.sin(p) + 0.065 * Math.cos(p), 0);
+      pose(f, V(torn.x - 0.02, torn.y + 0.855, 0), 0, 0.03);
+      pernasIK(f, S.map(s => torn.clone().setZ(s * 0.12)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0, 0))), S.map(() => qPe(-p, 0)));
+      bracosIK(f, S.map(s => V(0.47, 1.07, s * 0.24)), S.map((s, i) => ombroMundo(f, i).add(V(0, -0.6, s * 0.5))));
+    },
+  },
+  {
+    id: 'abdominal',
+    cam: { pos: [0.4, 1.05, 3.0], alvo: [-0.08, 0.25, 0] },
+    build(c) { const t = box(1.6, 0.015, 0.6, COR.chao); t.position.set(0, 0.008, 0); c.add(t); return {}; },
+    pose(f, P, e) {
+      pose(f, V(0.02, 0.12, 0), Math.PI / 2, -0.62 * e);
+      quatMundo(f.cabeca, Q().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2 - 0.85 * e - 0.2)));
+      pernasIK(f, S.map(s => V(0.48, 0.075, s * 0.12)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(0.3, 1, s * 0.2))), S.map(() => qPe()));
+      f.coluna.updateMatrixWorld(true);
+      bracosIK(f, S.map(s => local(f.coluna, -0.08, 0.63, s * 0.09)), S.map(s => local(f.coluna, 0.0, 0.55, s * 0.7)));
+    },
+  },
+  {
+    id: 'prancha',
+    cam: { pos: [0.45, 1.1, 3.1], alvo: [-0.05, 0.26, 0] },
+    build(c) { const t = box(1.9, 0.015, 0.6, COR.chao); t.position.set(-0.1, 0.008, 0); c.add(t); return {}; },
+    pose(f, P, e, t) {
+      const resp = Math.sin(t * 1.6) * 0.006;
+      pose(f, V(0, 0.33 + resp, 0), -Math.PI / 2 + 0.05, 0.02);
+      quatMundo(f.cabeca, Q().setFromEuler(new THREE.Euler(0, 0, -Math.PI / 2 + 0.25)));
+      pernasIK(f, S.map(s => V(-0.85, 0.16, s * 0.1)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(0, 1, 0))), S.map(() => qPe(-Math.PI / 2 + 0.1, 0)));
+      bracosIK(f, S.map((s, i) => ombroMundo(f, i).setY(0.05).add(V(0.24, 0, -s * 0.04))), S.map((s, i) => ombroMundo(f, i).add(V(-0.05, -1, 0))));
+    },
+  },
+];
+
+// Cadeira extensora / flexora (mesma máquina)
+function maquinaSentada(c, tipo) {
+  const a = box(0.5, 0.09, 0.46, COR.estofado); a.position.set(0.12, 0.47, 0); c.add(a);
+  const enc = box(0.09, 0.62, 0.42, COR.estofado); enc.position.set(-0.17, 0.84, 0); enc.rotation.z = 0.12; c.add(enc);
+  c.add(tubo(V(0.1, 0, 0), V(0.1, 0.43, 0), 0.04));
+  const base = box(0.9, 0.04, 0.5, COR.escuro); base.position.set(0.15, 0.02, 0); c.add(base);
+  for (const s of S) { const ap = box(0.05, 0.05, 0.12, COR.escuro); ap.position.set(0.04, 0.5, s * 0.3); c.add(ap); }
+  if (tipo === 'flexora') { const r = cyl(0.055, 0.055, 0.42, COR.estofado, 16); r.rotation.x = Math.PI / 2; r.position.set(0.34, 0.69, 0); c.add(r); }
+  const eixo = cyl(0.04, 0.04, 0.08, COR.escuro, 16); eixo.rotation.x = Math.PI / 2; eixo.position.set(0.42, 0.52, 0.32); c.add(eixo);
+  c.add(tubo(V(0.42, 0.0, 0.32), V(0.42, 0.52, 0.32), 0.03));
+  const rolo = cyl(0.06, 0.06, 0.36, COR.acento, 18); rolo.rotation.x = Math.PI / 2; c.add(rolo);
+  const alav = cabo(COR.acento, 0.022); c.add(alav);
+  const lig = cabo(COR.acento, 0.02); c.add(lig);
+  return { rolo, alav, lig, eixo: V(0.42, 0.52, 0.32), lado: tipo === 'flexora' ? -1 : 1 };
+}
+function poseSentadoCadeira(f, P, joelhoZ, lado) {
+  pose(f, V(0, 0.6, 0), 0, 0.1);
+  for (const p of f.pernas) {
+    p.quadril.rotation.set(0, 0, Math.PI / 2 - 0.03);
+    p.joelho.rotation.set(0, 0, joelhoZ);
+    p.tornozelo.rotation.set(0, 0, -0.12);
+  }
+  f.raiz.updateMatrixWorld(true);
+  const pts = f.pernas.map(p => local(p.joelho, lado * 0.075, -0.33, 0));
+  const c = pts[0].clone().add(pts[1]).multiplyScalar(0.5);
+  P.rolo.position.copy(c);
+  const ponta = c.clone().setZ(0.32);
+  P.alav.ligar(P.eixo, ponta); P.lig.ligar(c.clone().setZ(0.18), ponta);
+  bracosIK(f, S.map(s => V(0.05, 0.54, s * 0.3)), S.map((s, i) => ombroMundo(f, i).add(V(-0.3, -0.5, s * 0.6))));
+}
+
+// ── Renderizador e cena ────────────────────────────────────────────────
+let AMBIENTE = null;
+/** Configura o renderizador (tone mapping, sombras) e gera o ambiente de estúdio uma vez. */
+export function prepararRenderer(r) {
+  r.toneMapping = THREE.NoToneMapping; // mantém as cores da marca fiéis ao hex
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.shadowMap.enabled = true;
+  r.shadowMap.type = THREE.PCFSoftShadowMap;
+  const pm = new THREE.PMREMGenerator(r);
+  AMBIENTE = pm.fromScene(new RoomEnvironment(r), 0.04).texture;
+  pm.dispose();
+  for (const m of mats.values()) m.envMapIntensity = 0.55;
+  return AMBIENTE;
+}
+
+const POR_ID = Object.fromEntries(POSES.map(p => [p.id, p]));
+
+/** Cena pronta de uma animação do catálogo (null se o id não existir). */
+export function criarCena(id) {
+  const ex = POR_ID[id]; const meta = CATALOGO.find(c => c.id === id);
+  if (!ex || !meta) return null;
+  const cena = new THREE.Scene();
+  cena.environment = AMBIENTE;
+  cena.add(new THREE.HemisphereLight(0xffffff, 0xe6d9dc, 0.45));
+  const [ax, , az] = ex.cam.alvo;
+  const sol = new THREE.DirectionalLight(0xfff6f2, 1.55);
+  sol.position.set(ax + 0.35, 5, az + 0.6); sol.target.position.set(ax, 0.4, az);
+  sol.castShadow = true;
+  sol.shadow.mapSize.set(1024, 1024);
+  Object.assign(sol.shadow.camera, { left: -1.7, right: 1.7, top: 1.9, bottom: -1.3, near: 0.5, far: 9 });
+  sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.02; sol.shadow.radius = 4;
+  cena.add(sol, sol.target);
+  const chao = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.ShadowMaterial({ opacity: 0.13, color: 0x3c2a30 }));
+  chao.rotation.x = -Math.PI / 2; chao.receiveShadow = true; cena.add(chao);
+  for (const m of mats.values()) m.envMapIntensity = 0.55;
+  const fig = makeFigure(); cena.add(fig.raiz);
+  const props = ex.build(cena, fig);
+  const sb = sombra(0.75); sb.position.x = ax; sb.material.opacity = 0.7; cena.add(sb);
+  return {
+    cena, fig, props, sol,
+    posar(t, eFixo) {
+      const r = repeticao(t, ritmoDe(meta)); const e = eFixo ?? (meta.estatico ? 0 : r.e);
+      ex.pose(fig, props, e, t);
+      return r;
+    },
+    descartar() {
+      cena.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material.map) o.material.map.dispose(); } });
+    },
+  };
+}
+
+// ── Player (um por exercício aberto) ───────────────────────────────────
+const EIXO_Y = new THREE.Vector3(0, 1, 0);
+function posicionarCamera(cam, id, girado) {
+  const c = POR_ID[id].cam;
+  const alvo = new THREE.Vector3(...c.alvo), pos = new THREE.Vector3(...c.pos);
+  if (girado) {
+    // Outro ângulo: de lado → quase de frente; de frente → de lado; 3/4 → de frente (anilhas não tampam)
+    const d = pos.clone().sub(alvo);
+    const az = Math.atan2(d.z, d.x), raio = Math.hypot(d.x, d.z);
+    const novo = c.alt ?? (Math.abs(az) < 0.4 ? 1.3 : Math.abs(az) > 0.8 ? 0.3 : 0.08);
+    pos.set(alvo.x + Math.cos(novo) * raio, pos.y, alvo.z + Math.sin(novo) * raio);
+  }
+  cam.position.copy(pos); cam.lookAt(alvo);
+}
+
+/**
+ * Liga a animação `id` a um <canvas>. Só desenha quando o canvas está visível na tela.
+ * aoQuadro(rep) recebe a fase atual a cada quadro (para a interface acender a fase).
+ */
+export function criarPlayer(canvas: HTMLCanvasElement, id: string, opcoes: { aoQuadro?: (rep: { e: number; fase: number; prog: number }) => void; tocando?: boolean } = {}) {
+  const { aoQuadro } = opcoes; let tocando = opcoes.tocando ?? true;
+  if (!POR_ID[id]) return null;
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const amb = prepararRenderer(r);
+  r.setClearColor(COR.fundo, 1);
+  const sc = criarCena(id);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
+  let t = 0, vel = 1, girado = false, visivel = true, raf = 0, antes = performance.now();
+  posicionarCamera(cam, id, girado);
+
+  function tamanho() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  }
+  function desenhar() { const rep = sc.posar(t); r.render(sc.cena, cam); aoQuadro?.(rep); }
+  const ro = new ResizeObserver(() => { tamanho(); desenhar(); }); ro.observe(canvas);
+  const io = new IntersectionObserver(([e]) => { visivel = e.isIntersecting; }); io.observe(canvas);
+  tamanho(); desenhar();
+
+  function quadro(agora) {
+    raf = requestAnimationFrame(quadro);
+    const dt = Math.min(0.1, (agora - antes) / 1000); antes = agora;
+    if (!visivel || !tocando) return;
+    t += dt * vel; desenhar();
+  }
+  raf = requestAnimationFrame(quadro);
+
+  return {
+    tocar(v) { tocando = v; },
+    velocidade(v) { vel = v; },
+    girar(v) { girado = v; posicionarCamera(cam, id, girado); desenhar(); },
+    destruir() {
+      cancelAnimationFrame(raf); ro.disconnect(); io.disconnect();
+      sc.descartar(); amb?.dispose(); r.dispose(); r.forceContextLoss();
+    },
+  };
+}
+
+// ── Miniaturas (imagem estática do meio da repetição) ──────────────────
+let rMini = null;
+/** PNG (data URL) da animação no meio do movimento, para listas. */
+export function miniatura(id: string, px = 144): string | null {
+  if (!POR_ID[id]) return null;
+  if (!rMini) {
+    rMini = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: true, preserveDrawingBuffer: true });
+    rMini.setPixelRatio(1); prepararRenderer(rMini); rMini.setClearColor(COR.fundo, 1);
+  }
+  rMini.setSize(px, px, false);
+  const sc = criarCena(id);
+  const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 50);
+  posicionarCamera(cam, id, false);
+  sc.posar(0, 0.55);
+  rMini.render(sc.cena, cam);
+  const url = rMini.domElement.toDataURL('image/png');
+  sc.descartar();
+  return url;
+}

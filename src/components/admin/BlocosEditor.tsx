@@ -13,6 +13,7 @@ import {
 } from '@/lib/secoes'
 import { cn } from '@/lib/utils'
 import { classificarExercicio, NOME_CATEGORIA, TAXAS, CATEGORIAS } from '@/lib/sobrecarga'
+import { CATALOGO, SEM_ANIMACAO, animacaoPeloNome } from '@/lib/animacoes/catalogo'
 
 const pctTaxa = (v: number) => `${Math.round(v * 100)}%`
 
@@ -290,6 +291,28 @@ function BlocoEditor({ control, register, errors, bi, total, onRemove, onMove }:
                       )}
                     </div>
                   )}
+                  {tipo === 'carga' && (() => {
+                    const animAuto = animacaoPeloNome(v?.nome ?? '')
+                    return (
+                      <div className="col-span-2">
+                        <label className="form-label text-xs" htmlFor={`anim-${bi}-${index}`}>Animação de execução (app do aluno)</label>
+                        <select id={`anim-${bi}-${index}`} {...register(`blocos.${bi}.exercicios.${index}.animacao`)} className="input-base">
+                          <option value="">{animAuto ? `Automática: ${animAuto.nome}` : 'Automática: nenhuma reconhecida'}</option>
+                          {CATALOGO.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}
+                          <option value={SEM_ANIMACAO}>Sem animação</option>
+                        </select>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {v?.animacao === SEM_ANIMACAO
+                            ? 'O aluno não verá animação neste exercício.'
+                            : v?.animacao
+                              ? 'Escolhida por você: vale mesmo se o nome mudar.'
+                              : animAuto
+                                ? 'Escolhida pelo nome do exercício. Troque se o movimento for outro.'
+                                : 'O nome não corresponde a nenhuma animação. Escolha uma parecida ou deixe sem.'}
+                        </p>
+                      </div>
+                    )
+                  })()}
                 </div>
               )}
             </div>

@@ -5,6 +5,8 @@ import { ChevronDown, ChevronUp, Link2, Loader2, Save, CheckCircle2, Check, Time
 import { createClient } from '@/lib/supabase/client'
 import { useDescanso } from '@/components/treinos/Descanso'
 import { IncentivoFlutuante } from '@/components/treinos/MensagemCarga'
+import { AnimacaoExercicio } from '@/components/treinos/AnimacaoExercicio'
+import { animacaoDoExercicio } from '@/lib/animacoes/catalogo'
 import { mensagemCarga, type RegistroCarga } from '@/lib/incentivo'
 import { dateKey } from '@/lib/dates'
 import { nomeConjugado } from '@/lib/secoes'
@@ -17,6 +19,7 @@ interface Exercicio {
   carga?: string
   observacoes?: string
   categoria?: string | null
+  animacao?: string | null
 }
 
 interface Props {
@@ -164,6 +167,24 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
 
       {expanded && (
         <div className="border-t border-border p-4 space-y-5 animate-slide-up">
+          {/* Execução animada do exercício em foco (troca pelos números) */}
+          {exercicios.some(e => animacaoDoExercicio(e)) && (
+            <div className="space-y-2">
+              <div className="flex gap-1.5 overflow-x-auto" role="tablist" aria-label="Ver execução de">
+                {exercicios.map((e, i) => (
+                  <button key={e.nome + i} type="button" role="tab" aria-selected={focado === i} onClick={() => setFocado(i)}
+                    className={cn('press h-9 flex-shrink-0 rounded-full border px-3 text-xs font-medium max-w-[200px] truncate transition-colors',
+                      focado === i ? 'bg-foreground text-background border-foreground' : 'border-border text-foreground hover:bg-muted')}>
+                    <span className="tabular-nums">{numeroInicial + i}</span> · {e.nome}
+                  </button>
+                ))}
+              </div>
+              {animacaoDoExercicio(exercicios[focado] ?? {})
+                ? <AnimacaoExercicio key={focado} nome={exercicios[focado].nome} animacao={exercicios[focado].animacao} />
+                : <p className="rounded-xl bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">Este exercício ainda não tem animação.</p>}
+            </div>
+          )}
+
           {/* Rodadas */}
           <div>
             <div className="flex items-center justify-between mb-2">

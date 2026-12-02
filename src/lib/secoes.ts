@@ -25,6 +25,8 @@ export interface ExercicioForm {
    * são executados juntos, em rodadas, e salvos num registro só. '' = exercício solto.
    */
   conjugado?: string
+  /** Animação de execução: '' automático pelo nome, 'nenhuma', ou id do catálogo. Só em blocos com carga. */
+  animacao?: string
 }
 
 export interface ExercicioSalvo extends ExercicioForm {
@@ -87,8 +89,8 @@ export function agruparBlocos<T extends Partial<ExercicioSalvo>>(lista: T[]) {
   return grupos
 }
 
-const limparExercicio = ({ nome, series, reps, carga, observacoes, categoria, conjugado }: ExercicioSalvo): ExercicioForm =>
-  ({ nome, series: Number(series) || 1, reps: reps ?? '', carga: carga ?? '', observacoes: observacoes ?? '', categoria: categoria ?? '', conjugado: conjugado ?? '' })
+const limparExercicio = ({ nome, series, reps, carga, observacoes, categoria, conjugado, animacao }: ExercicioSalvo): ExercicioForm =>
+  ({ nome, series: Number(series) || 1, reps: reps ?? '', carga: carga ?? '', observacoes: observacoes ?? '', categoria: categoria ?? '', conjugado: conjugado ?? '', animacao: animacao ?? '' })
 
 /** Lista salva → blocos do formulário. */
 export function listaParaBlocos(lista: ExercicioSalvo[] | null | undefined): BlocoForm[] {
@@ -105,10 +107,12 @@ export function blocosParaLista(blocos: BlocoForm[]): ExercicioSalvo[] {
     const tamanho = contarConjugados(b.exercicios)
     return b.exercicios.map(e => {
       // categoria vazia (automático) ou em bloco de preparo não vai para o banco
-      const { categoria, conjugado, ...resto } = limparExercicio(e)
+      const { categoria, conjugado, animacao, ...resto } = limparExercicio(e)
       return {
         ...resto,
         ...(b.tipo === 'carga' && categoria ? { categoria } : {}),
+        // animação vazia (automática) não vai para o banco
+        ...(b.tipo === 'carga' && animacao ? { animacao } : {}),
         ...(b.tipo === 'carga' && conjugado && (tamanho.get(conjugado) ?? 0) >= 2 ? { conjugado } : {}),
         bloco_id: b.id, bloco: b.titulo.trim(), bloco_tipo: b.tipo,
       }
@@ -118,8 +122,8 @@ export function blocosParaLista(blocos: BlocoForm[]): ExercicioSalvo[] {
 
 export function novoExercicio(tipo: TipoBloco): ExercicioForm {
   return tipo === 'carga'
-    ? { nome: '', series: 3, reps: '10-12', carga: '', observacoes: '', categoria: '' }
-    : { nome: '', series: 2, reps: '30s', carga: '', observacoes: '', categoria: '' }
+    ? { nome: '', series: 3, reps: '10-12', carga: '', observacoes: '', categoria: '', animacao: '' }
+    : { nome: '', series: 2, reps: '30s', carga: '', observacoes: '', categoria: '', animacao: '' }
 }
 
 export function novoBloco(titulo: string, tipo: TipoBloco, comExercicio = true): BlocoForm {
