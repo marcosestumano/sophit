@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronUp, Link2, Loader2, Save, CheckCircle2, Check, Timer, TrendingUp, TrendingDown, Minus, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useDescanso } from '@/components/treinos/Descanso'
+import { MensagemCarga } from '@/components/treinos/MensagemCarga'
+import { mensagemCarga, type RegistroCarga } from '@/lib/incentivo'
 import { dateKey } from '@/lib/dates'
 import { nomeConjugado } from '@/lib/secoes'
 import { cn } from '@/lib/utils'
@@ -14,6 +16,7 @@ interface Exercicio {
   reps: string
   carga?: string
   observacoes?: string
+  categoria?: string | null
 }
 
 interface Props {
@@ -53,6 +56,8 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
   const [expanded, setExpanded] = useState(false)
   const [feitas, setFeitas] = useState(0)
   const [ultimas, setUltimas] = useState<Record<string, Ultimas>>({})
+  // Histórico de cada exercício (mais antigo → mais novo), para as mensagens de incentivo
+  const [historicos, setHistoricos] = useState<Record<string, RegistroCarga[]>>({})
   const [carregando, setCarregando] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -67,18 +72,21 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
   useEffect(() => {
     let vivo = true
     setCarregando(true)
-    createClient().from('progressao_exercicios').select('exercicio_nome, carga, data_registro')
+    createClient().from('progressao_exercicios').select('exercicio_nome, carga, series, reps, data_registro')
       .eq('user_id', userId).eq('treino_id', treinoId)
       .in('exercicio_nome', exercicios.map(e => e.nome))
       .order('data_registro', { ascending: false }).limit(60)
       .then(({ data }) => {
         if (!vivo) return
         const m: Record<string, Ultimas> = {}
+        const h: Record<string, RegistroCarga[]> = {}
         for (const e of exercicios) {
           const regs = (data ?? []).filter(r => r.exercicio_nome === e.nome)
           m[e.nome] = { ultima: regs[0] ? Number(regs[0].carga) : null, anterior: regs[1] ? Number(regs[1].carga) : null }
+          h[e.nome] = [...regs].reverse()
         }
         setUltimas(m)
+        setHistoricos(h)
         setCarregando(false)
       })
     return () => { vivo = false }
@@ -202,6 +210,10 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
                         </span>
                       )}
                     </div>
+                    {!carregando && (
+                      <MensagemCarga className="mb-2 bg-card"
+                        incentivo={mensagemCarga({ nome: e.nome, historico: historicos[e.nome] ?? [], cargaDigitada: form[i].carga, categoria: e.categoria })} />
+                    )}
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="form-label text-xs" htmlFor={`conj-${id}-${i}-carga`}>Carga (kg)</label>

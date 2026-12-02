@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { dateKey, parseKey } from '@/lib/dates'
 import { createClient } from '@/lib/supabase/client'
 import {
@@ -9,6 +9,8 @@ import {
 } from 'recharts'
 import { TrendingUp, TrendingDown, Minus, Save, ChevronDown, ChevronUp, Loader2, CheckCircle2, Timer } from 'lucide-react'
 import { useDescanso } from '@/components/treinos/Descanso'
+import { MensagemCarga } from '@/components/treinos/MensagemCarga'
+import { mensagemCarga } from '@/lib/incentivo'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 
@@ -18,6 +20,7 @@ interface Exercicio {
   reps: string
   carga?: string
   observacoes?: string
+  categoria?: string | null
 }
 
 interface ProgressaoItem {
@@ -112,6 +115,14 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
   const penultimaCarga = historico.length > 1 ? historico[historico.length - 2].carga : null
   const diff = ultimaCarga && penultimaCarga ? ultimaCarga - penultimaCarga : null
 
+  // Mensagem de incentivo: compara a carga digitada com os treinos anteriores
+  const incentivo = useMemo(
+    () => (loading ? null : mensagemCarga({
+      nome: exercicio.nome, historico, cargaDigitada: form.carga, categoria: exercicio.categoria,
+    })),
+    [loading, historico, form.carga, exercicio.nome, exercicio.categoria],
+  )
+
   const chartData = historico.map(h => ({
     data: format(parseKey(h.data_registro), 'dd/MM', { locale: ptBR }),
     carga: Number(h.carga),
@@ -166,6 +177,7 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
             <p className="text-xs font-medium text-muted-foreground mb-3">
               Registrar execução de hoje
             </p>
+            <MensagemCarga incentivo={incentivo} className="mb-3" />
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="form-label text-xs">Carga (kg)</label>
