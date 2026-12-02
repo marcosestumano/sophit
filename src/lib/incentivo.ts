@@ -26,7 +26,7 @@ const REPETICOES_PLATO = 3
 const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
 const kg = (v: number) => `${nf.format(v)} kg`
 
-function hash(s: string) {
+export function hash(s: string) {
   let h = 0
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
   return Math.abs(h)

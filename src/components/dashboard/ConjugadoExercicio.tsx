@@ -212,7 +212,7 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
                         </span>
                       )}
                     </div>
-                    <IncentivoFlutuante ativo={expanded && !carregando && focado === i}
+                    <IncentivoFlutuante ativo={expanded && !carregando && focado === i} exercicio={e.nome}
                       incentivo={carregando ? null : mensagemCarga({ nome: e.nome, historico: historicos[e.nome] ?? [], cargaDigitada: form[i].carga, categoria: e.categoria })} />
                     <div className="grid grid-cols-2 gap-2">
                       <div>

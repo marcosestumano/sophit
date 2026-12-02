@@ -177,7 +177,7 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
             <p className="text-xs font-medium text-muted-foreground mb-3">
               Registrar execução de hoje
             </p>
-            <IncentivoFlutuante incentivo={incentivo} ativo={expanded && !loading} />
+            <IncentivoFlutuante incentivo={incentivo} ativo={expanded && !loading} exercicio={exercicio.nome} />
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="form-label text-xs">Carga (kg)</label>

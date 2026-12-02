@@ -4,7 +4,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { Heart, Repeat, Sparkles, Sunrise, Target, TrendingUp, Trophy, X } from 'lucide-react'
 import { useDescanso } from '@/components/treinos/Descanso'
 import { cn } from '@/lib/utils'
-import type { Incentivo, TomIncentivo } from '@/lib/incentivo'
+import { dateKey } from '@/lib/dates'
+import { gravarLocal, lerLocal } from '@/lib/alerta'
+import { hash, type Incentivo, type TomIncentivo } from '@/lib/incentivo'
 
 /*
  * Card flutuante de incentivo (registro de carga).
@@ -23,6 +25,54 @@ const ESTILO: Record<TomIncentivo, { icon: any; cor: string; fundo: string }> = 
   retorno: { icon: Sunrise, cor: 'text-[var(--rose-text)]', fundo: 'bg-[rgba(232,121,159,0.15)]' },
 }
 
+// ── Frequência: o card aparece de vez em quando, não em todo treino ──────
+/** Chance de aparecer por situação (0 a 1). Recorde sempre aparece. */
+const CHANCE: Record<TomIncentivo, number> = {
+  recorde: 1,
+  retorno: 0.8,
+  plato: 0.5,
+  subiu: 0.5,
+  primeira: 0.4,
+  desceu: 0.25,
+  lembrete: 0.2,
+  manteve: 0.15,
+}
+/** Máximo de cards por dia (recorde não conta). */
+const LIMITE_DIA = 3
+/** Intervalo mínimo entre dois cards (recorde ignora). */
+const INTERVALO_MS = 4 * 60 * 1000
+const CHAVE_FREQ = 'sophit:incentivo'
+
+interface Registro { dia: string; total: number; ultimoEm: number; exercicios: string[] }
+
+/**
+ * Decide se o card aparece agora e já registra.
+ * O sorteio é fixo por exercício + dia + situação: reabrir o exercício não "rola o dado" de novo.
+ */
+function deveMostrar(inc: Incentivo, exercicio: string): boolean {
+  const dia = dateKey()
+  const salvo = lerLocal<Registro>(CHAVE_FREQ)
+  const r: Registro = salvo?.dia === dia ? salvo : { dia, total: 0, ultimoEm: 0, exercicios: [] }
+  const chaveEx = `${exercicio}|${inc.tom === 'recorde' ? 'recorde' : 'msg'}`
+
+  // Cada exercício mostra no máximo 1 mensagem por dia (+ 1 de recorde)
+  if (r.exercicios.includes(chaveEx)) return false
+
+  if (inc.tom !== 'recorde') {
+    if (r.total >= LIMITE_DIA) return false
+    if (Date.now() - r.ultimoEm < INTERVALO_MS) return false
+    if (hash(`${exercicio}|${dia}|${inc.tom}`) % 100 >= CHANCE[inc.tom] * 100) return false
+  }
+
+  gravarLocal(CHAVE_FREQ, {
+    dia,
+    total: r.total + (inc.tom === 'recorde' ? 0 : 1),
+    ultimoEm: Date.now(),
+    exercicios: [...r.exercicios, chaveEx],
+  })
+  return true
+}
+
 /** Duração do fade de saída (ms). */
 const SAIDA_MS = 900
 
@@ -33,7 +83,7 @@ function tempoLeitura(texto: string) {
 
 type Fase = 'entrando' | 'visivel' | 'saindo'
 
-const IncentivoCtx = createContext<{ mostrar: (i: Incentivo) => void } | null>(null)
+const IncentivoCtx = createContext<{ mostrar: (i: Incentivo, exercicio: string) => void } | null>(null)
 
 export function IncentivoProvider({ children }: { children: React.ReactNode }) {
   const descanso = useDescanso()
@@ -42,7 +92,8 @@ export function IncentivoProvider({ children }: { children: React.ReactNode }) {
   const [pausado, setPausado] = useState(false)
   const seq = useRef(0)
 
-  const mostrar = useCallback((inc: Incentivo) => {
+  const mostrar = useCallback((inc: Incentivo, exercicio: string) => {
+    if (!deveMostrar(inc, exercicio)) return
     seq.current += 1
     setItem({ id: seq.current, inc })
     setFase('entrando')
@@ -112,11 +163,12 @@ export function IncentivoProvider({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Mostra o incentivo no card flutuante quando `ativo` e a mensagem muda.
+ * Oferece o incentivo ao card flutuante quando `ativo` e a mensagem muda.
+ * Quem decide se aparece é a regra de frequência (deveMostrar): é esporádico.
  * Enquanto o aluno digita, espera ele parar (~0,7 s) para não piscar a cada tecla.
  * Não renderiza nada no lugar.
  */
-export function IncentivoFlutuante({ incentivo, ativo }: { incentivo: Incentivo | null; ativo: boolean }) {
+export function IncentivoFlutuante({ incentivo, ativo, exercicio }: { incentivo: Incentivo | null; ativo: boolean; exercicio: string }) {
   const ctx = useContext(IncentivoCtx)
   const ultimo = useRef<string | null>(null)
   const texto = incentivo?.texto ?? null
@@ -124,7 +176,7 @@ export function IncentivoFlutuante({ incentivo, ativo }: { incentivo: Incentivo 
   useEffect(() => {
     if (!ctx || !ativo || !incentivo || !texto || texto === ultimo.current) return
     const espera = ultimo.current == null ? 200 : 700
-    const id = setTimeout(() => { ultimo.current = texto; ctx.mostrar(incentivo) }, espera)
+    const id = setTimeout(() => { ultimo.current = texto; ctx.mostrar(incentivo, exercicio) }, espera)
     return () => clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx, ativo, texto])
