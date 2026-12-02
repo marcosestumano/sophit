@@ -7,6 +7,7 @@ import { MobileNav } from '@/components/app/MobileNav'
 import { MainContainer } from '@/components/app/MainContainer'
 import { DescansoProvider } from '@/components/treinos/Descanso'
 import { SessaoTreinoProvider, BarraSessao } from '@/components/treinos/SessaoTreino'
+import { IncentivoProvider } from '@/components/treinos/MensagemCarga'
 
 export default async function DashboardLayout({
   children,
@@ -41,6 +42,7 @@ export default async function DashboardLayout({
 
   return (
     <DescansoProvider>
+    <IncentivoProvider>
     <SessaoTreinoProvider userId={user.id}>
     <div className="flex h-[100dvh] bg-background">
       <div className="hidden lg:flex">
@@ -56,6 +58,7 @@ export default async function DashboardLayout({
       <MobileNav resumo={{ treinos: treinosRes.count ?? 0, refeicoes, cardios: cardioRes.count ?? 0 }} />
     </div>
     </SessaoTreinoProvider>
+    </IncentivoProvider>
     </DescansoProvider>
   )
 }

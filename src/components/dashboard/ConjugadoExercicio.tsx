@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronUp, Link2, Loader2, Save, CheckCircle2, Check, Timer, TrendingUp, TrendingDown, Minus, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useDescanso } from '@/components/treinos/Descanso'
-import { MensagemCarga } from '@/components/treinos/MensagemCarga'
+import { IncentivoFlutuante } from '@/components/treinos/MensagemCarga'
 import { mensagemCarga, type RegistroCarga } from '@/lib/incentivo'
 import { dateKey } from '@/lib/dates'
 import { nomeConjugado } from '@/lib/secoes'
@@ -58,6 +58,8 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
   const [ultimas, setUltimas] = useState<Record<string, Ultimas>>({})
   // Histórico de cada exercício (mais antigo → mais novo), para as mensagens de incentivo
   const [historicos, setHistoricos] = useState<Record<string, RegistroCarga[]>>({})
+  // Exercício em foco: só ele mostra o card de incentivo (evita 3 mensagens de uma vez)
+  const [focado, setFocado] = useState(0)
   const [carregando, setCarregando] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -210,15 +212,14 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
                         </span>
                       )}
                     </div>
-                    {!carregando && (
-                      <MensagemCarga className="mb-2 bg-card"
-                        incentivo={mensagemCarga({ nome: e.nome, historico: historicos[e.nome] ?? [], cargaDigitada: form[i].carga, categoria: e.categoria })} />
-                    )}
+                    <IncentivoFlutuante ativo={expanded && !carregando && focado === i}
+                      incentivo={carregando ? null : mensagemCarga({ nome: e.nome, historico: historicos[e.nome] ?? [], cargaDigitada: form[i].carga, categoria: e.categoria })} />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="form-label text-xs" htmlFor={`conj-${id}-${i}-carga`}>Carga (kg)</label>
                         <input id={`conj-${id}-${i}-carga`} type="number" step="0.5" inputMode="decimal"
                           value={form[i].carga} placeholder="Ex: 40"
+                          onFocus={() => setFocado(i)}
                           onChange={ev => setForm(f => f.map((x, k) => k === i ? { ...x, carga: ev.target.value } : x))}
                           className="input-base" />
                       </div>

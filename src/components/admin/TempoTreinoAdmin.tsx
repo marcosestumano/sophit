@@ -225,7 +225,7 @@ export function TempoTreinoAdmin({ userId }: { userId: string }) {
                             </span>
                           ) : (
                             <span className={cn('text-xs font-medium px-2 py-0.5 rounded-full',
-                              emAndamento ? 'bg-primary/15 text-foreground' : 'bg-muted text-muted-foreground')}>
+                              emAndamento ? 'bg-[rgba(232,121,159,0.15)] text-foreground' : 'bg-muted text-muted-foreground')}>
                               {emAndamento ? 'Em andamento' : 'Não finalizado'}
                             </span>
                           )}

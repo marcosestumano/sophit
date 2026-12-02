@@ -9,7 +9,7 @@ import {
 } from 'recharts'
 import { TrendingUp, TrendingDown, Minus, Save, ChevronDown, ChevronUp, Loader2, CheckCircle2, Timer } from 'lucide-react'
 import { useDescanso } from '@/components/treinos/Descanso'
-import { MensagemCarga } from '@/components/treinos/MensagemCarga'
+import { IncentivoFlutuante } from '@/components/treinos/MensagemCarga'
 import { mensagemCarga } from '@/lib/incentivo'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -177,7 +177,7 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
             <p className="text-xs font-medium text-muted-foreground mb-3">
               Registrar execução de hoje
             </p>
-            <MensagemCarga incentivo={incentivo} className="mb-3" />
+            <IncentivoFlutuante incentivo={incentivo} ativo={expanded && !loading} />
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="form-label text-xs">Carga (kg)</label>
