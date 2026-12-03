@@ -43,11 +43,17 @@ export function AnimacaoExercicio({ nome, animacao, className }: Props) {
 }
 
 interface PlayerApi { tocar(v: boolean): void; velocidade(v: number): void; girar(v: boolean): void; destruir(): void }
+interface Quadro { fase: number; prog: number; esforco: number; respira: 'expire' | 'inspire' | null; contagem: number }
+
+const POP: Keyframe[] = [{ transform: 'scale(0.6)' }, { transform: 'scale(1)' }]
 
 function Player({ anim, className, onOcultar }: { anim: AnimacaoInfo; className?: string; onOcultar: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const faseRefs = useRef<(HTMLDivElement | null)[]>([])
   const barraRefs = useRef<(HTMLSpanElement | null)[]>([])
+  const contRef = useRef<HTMLElement>(null)
+  const respRef = useRef<HTMLSpanElement>(null)
+  const pontoRef = useRef<HTMLElement>(null)
   const player = useRef<PlayerApi | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
@@ -59,19 +65,39 @@ function Player({ anim, className, onOcultar }: { anim: AnimacaoInfo; className?
 
   useEffect(() => {
     let vivo = true
-    const inicioTocando = !reduzMovimento()
-    setTocando(inicioTocando)
+    const reduz = reduzMovimento()
+    setTocando(!reduz)
+    let ultimaContagem = -1
+    let ultimaResp: string | null = null
     import('@/lib/animacoes/motor')
       .then(m => {
         if (!vivo || !canvasRef.current) return
         const p = m.criarPlayer(canvasRef.current, anim.id, {
-          tocando: inicioTocando,
-          // Atualiza as fases direto no DOM (sem re-render a cada quadro)
-          aoQuadro: (rep: { fase: number; prog: number }) => {
-            if (anim.estatico) return
-            if (rep.fase === -1) return
-            faseRefs.current.forEach((el, j) => { if (el) el.dataset.ativa = String(rep.fase === j) })
-            barraRefs.current.forEach((el, j) => { if (el) el.style.width = `${rep.fase === j ? rep.prog * 100 : 0}%` })
+          tocando: !reduz,
+          cameraViva: !reduz,
+          // Tudo direto no DOM (sem re-render a cada quadro)
+          aoQuadro: (q: Quadro) => {
+            if (!anim.estatico && q.fase !== -1) {
+              faseRefs.current.forEach((el, j) => { if (el) el.dataset.ativa = String(q.fase === j) })
+              barraRefs.current.forEach((el, j) => { if (el) el.style.width = `${q.fase === j ? q.prog * 100 : 0}%` })
+            }
+            // Contador: cada repetição completa soma com um "pop"
+            if (q.contagem !== ultimaContagem && contRef.current) {
+              const primeira = ultimaContagem === -1
+              ultimaContagem = q.contagem
+              contRef.current.textContent = anim.estatico ? `${q.contagem} s` : String(q.contagem + 1)
+              if (!primeira && !anim.estatico && !reduz) contRef.current.animate(POP, { duration: 420, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)' })
+            }
+            // Dica de fôlego (mantém a última nas pausas)
+            const resp = anim.estatico ? 'Respire normalmente' : q.respira === 'expire' ? 'Expire' : q.respira === 'inspire' ? 'Inspire' : ultimaResp
+            if (resp && resp !== ultimaResp && respRef.current) { respRef.current.textContent = resp; respRef.current.style.opacity = '1' }
+            ultimaResp = resp
+            // Ponto da etiqueta do músculo pulsa junto com o brilho
+            if (pontoRef.current) {
+              const k = anim.estatico ? 0.6 : q.esforco
+              pontoRef.current.style.boxShadow = `0 0 0 ${(k * 6).toFixed(1)}px rgba(232,121,159,${(0.35 * k).toFixed(2)})`
+              pontoRef.current.style.transform = `scale(${(1 + 0.25 * k).toFixed(3)})`
+            }
           },
         })
         if (!p) { setErro(true); return }
@@ -86,14 +112,15 @@ function Player({ anim, className, onOcultar }: { anim: AnimacaoInfo; className?
   function alternarLento() { const v = !lento; setLento(v); player.current?.velocidade(v ? 0.5 : 1) }
   function alternarAngulo() { const v = !girado; setGirado(v); player.current?.girar(v) }
 
-  const botao = 'press h-10 px-3 rounded-full border border-border text-xs font-medium flex items-center gap-1.5 transition-colors'
+  const botao = 'h-10 px-3 rounded-full border border-border text-xs font-medium flex items-center gap-1.5 transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.96]'
   const ativo = 'bg-foreground text-background border-foreground'
+  const pilula = 'absolute h-7 rounded-full bg-white/95 px-3 text-xs font-medium text-[#2c2325] shadow-[0_2px_10px_rgba(44,35,37,0.08)] flex items-center gap-1.5'
 
   return (
-    <div className={cn('space-y-2', className)}>
+    <div className={cn('space-y-2 animate-fade-in', className)}>
       <div className="relative h-56 rounded-xl overflow-hidden bg-[#f5f0f1]">
         <canvas ref={canvasRef} className="block h-full w-full" role="img"
-          aria-label={`Animação da execução: ${anim.nome}`} />
+          aria-label={`Animação da execução: ${anim.nome}. Trabalha: ${anim.grupo}`} />
         {(carregando || erro) && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-[#7a6d71]">
             {erro
@@ -101,7 +128,22 @@ function Player({ anim, className, onOcultar }: { anim: AnimacaoInfo; className?
               : <Loader2 className="h-5 w-5 animate-spin" aria-label="Carregando animação" />}
           </div>
         )}
-        <p className="absolute left-3 top-2.5 text-[11px] font-medium text-[#7a6d71]">{anim.nome} · {anim.grupo}</p>
+        {!carregando && !erro && (
+          <>
+            <p className="absolute left-3 top-2.5 text-[11px] font-medium text-[#7a6d71]">{anim.nome}</p>
+            <span className={cn(pilula, 'right-2.5 top-2')}>
+              {anim.estatico ? 'Tempo' : 'Repetição'}
+              <b ref={contRef} className="inline-block font-semibold tabular-nums text-[#a8456a]">{anim.estatico ? '0 s' : '1'}</b>
+            </span>
+            {/* Região trabalhada: acende no corpo e aqui, juntos */}
+            <span className={cn(pilula, 'left-2.5 bottom-2.5 pl-2.5')}>
+              <i ref={pontoRef} aria-hidden className="h-2.5 w-2.5 rounded-full bg-[#e8799f]" />
+              {anim.grupo}
+            </span>
+            <span ref={respRef} aria-hidden style={{ opacity: 0 }}
+              className="absolute right-2.5 bottom-2.5 h-7 rounded-full bg-[#2c2325]/80 px-3 text-xs font-medium text-white flex items-center transition-opacity duration-200" />
+          </>
+        )}
       </div>
 
       {!erro && (
@@ -109,7 +151,7 @@ function Player({ anim, className, onOcultar }: { anim: AnimacaoInfo; className?
           <div className="flex gap-1.5">
             {fases.map((f, j) => (
               <div key={f + j} ref={el => { faseRefs.current[j] = el }} data-ativa={anim.estatico ? 'true' : 'false'}
-                className="relative flex-1 overflow-hidden rounded-lg bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground transition-colors data-[ativa=true]:bg-[rgba(232,121,159,0.15)] data-[ativa=true]:text-[color:var(--rose-text)]">
+                className="relative flex-1 overflow-hidden rounded-lg bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground transition-colors duration-200 data-[ativa=true]:bg-[rgba(232,121,159,0.15)] data-[ativa=true]:text-[color:var(--rose-text)]">
                 <span className="block text-sm font-medium text-foreground">{f}</span>
                 {anim.estatico ? 'mantenha o corpo alinhado' : segundos(j === 0 ? R.ida : R.volta)}
                 <span ref={el => { barraRefs.current[j] = el }} aria-hidden

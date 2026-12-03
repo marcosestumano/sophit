@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CATALOGO, repeticao, ritmoDe } from './catalogo';
+import { CATALOGO, CICLO, repeticao, ritmoDe } from './catalogo';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const Q = () => new THREE.Quaternion();
@@ -73,7 +73,7 @@ function makeFigure() {
   const raiz = new THREE.Group();            // pelve
   // Short: quadril arredondado (torneado e achatado na frente/trás)
   const short = torneado([[0.0005, 0.085], [0.1, 0.08], [0.118, 0.04], [0.132, -0.01], [0.135, -0.05], [0.125, -0.09], [0.07, -0.115], [0.0005, -0.12]], COR.short);
-  short.scale.set(0.82, 1, 1.32); raiz.add(short);
+  short.scale.set(0.82, 1, 1.32); short.userData.musculo = 'gluteo'; raiz.add(short);
 
   const coluna = new THREE.Group(); raiz.add(coluna);
   // Tronco feminino: cintura marcada, costelas, busto e ombros
@@ -81,7 +81,7 @@ function makeFigure() {
     [0.0005, 0.0], [0.105, 0.02], [0.1, 0.1], [0.092, 0.16], [0.102, 0.24], [0.114, 0.3], [0.118, 0.34],
     [0.112, 0.39], [0.1, 0.43], [0.075, 0.47], [0.045, 0.495], [0.0005, 0.5],
   ].map(([r, y]) => [r, y]), COR.blusa);
-  tronco.scale.set(0.78, 1, 1.42); coluna.add(tronco);
+  tronco.scale.set(0.78, 1, 1.42); tronco.userData.musculo = 'tronco'; coluna.add(tronco);
   const faixa = torneado([[0.0005, 0.06], [0.104, 0.055], [0.106, 0.035], [0.104, 0.015], [0.0005, 0.01]], COR.short);
   faixa.scale.set(0.8, 1, 1.36); coluna.add(faixa); // cós do short
   const pescoco = cyl(0.037, 0.043, 0.1, COR.pele, 20); pescoco.position.y = 0.5; coluna.add(pescoco);
@@ -95,16 +95,18 @@ function makeFigure() {
   franja.rotation.z = -0.55; franja.position.set(0.004, 0.012, 0); franja.scale.set(1.02, 1.1, 0.99); cabeca.add(franja);
   const prende = cyl(0.026, 0.026, 0.02, COR.escuro, 16); prende.position.set(-0.112, 0.045, 0); prende.rotation.z = Math.PI / 2 - 0.5; cabeca.add(prende);
   const rabo = torneado([[0.0005, 0.02], [0.03, 0.01], [0.038, -0.03], [0.034, -0.09], [0.018, -0.14], [0.0005, -0.16]], COR.cabelo);
-  rabo.position.set(-0.125, 0.04, 0); rabo.rotation.z = -0.55; cabeca.add(rabo);
+  // Rabo de cavalo num pivô próprio (na presilha) para poder balançar
+  const raboPivo = new THREE.Group(); raboPivo.position.set(-0.112, 0.045, 0); cabeca.add(raboPivo);
+  rabo.position.set(-0.013, -0.005, 0); rabo.rotation.z = -0.55; raboPivo.add(rabo);
   for (const s of [-1, 1]) { const o = sph(0.016, COR.pele, 10, 8); o.scale.set(0.6, 1, 0.5); o.position.set(-0.005, -0.01, s * 0.09); cabeca.add(o); }
   const nariz = sph(0.014, COR.pele, 10, 8); nariz.position.set(0.098, -0.012, 0); nariz.scale.set(1, 1.3, 0.9); cabeca.add(nariz);
 
   const bracos = [-1, 1].map(s => {
     const ombro = new THREE.Group(); ombro.position.set(0, 0.43, s * 0.165); coluna.add(ombro);
-    const manga = sph(0.052, COR.blusa); manga.scale.set(1.02, 0.95, 1.02); manga.position.y = -0.012; ombro.add(manga);
-    const b = membro(0.044, 0.033, L.braco, COR.pele, 0.006, 0.3); ombro.add(b);
+    const manga = sph(0.052, COR.blusa); manga.userData.musculo = 'ombro'; manga.scale.set(1.02, 0.95, 1.02); manga.position.y = -0.012; ombro.add(manga);
+    const b = membro(0.044, 0.033, L.braco, COR.pele, 0.006, 0.3); b.userData.musculo = 'braco'; ombro.add(b);
     const cotovelo = new THREE.Group(); cotovelo.position.y = -L.braco; ombro.add(cotovelo);
-    const a = membro(0.034, 0.024, L.antebraco, COR.pele, 0.006, 0.22); cotovelo.add(a);
+    const a = membro(0.034, 0.024, L.antebraco, COR.pele, 0.006, 0.22); a.userData.musculo = 'antebraco'; cotovelo.add(a);
     const punho = new THREE.Group(); punho.position.y = -L.antebraco; cotovelo.add(punho);
     const mao = sph(0.034, COR.pele, 18, 14); mao.scale.set(0.95, 1.35, 0.95); mao.position.y = -0.035; punho.add(mao);
     return { s, ombro, cotovelo, punho };
@@ -113,9 +115,9 @@ function makeFigure() {
   const pernas = [-1, 1].map(s => {
     const quadril = new THREE.Group(); quadril.position.set(0, -0.03, s * 0.09); raiz.add(quadril);
     const sh = membro(0.082, 0.07, 0.15, COR.short); quadril.add(sh);       // perna do short
-    const c = membro(0.072, 0.046, L.coxa, COR.pele, 0.01, 0.3); quadril.add(c);
+    const c = membro(0.072, 0.046, L.coxa, COR.pele, 0.01, 0.3); c.userData.musculo = 'coxa'; quadril.add(c);
     const joelho = new THREE.Group(); joelho.position.y = -L.coxa; quadril.add(joelho);
-    const k = membro(0.047, 0.028, L.canela, COR.pele, 0.012, 0.28); joelho.add(k);  // panturrilha
+    const k = membro(0.047, 0.028, L.canela, COR.pele, 0.012, 0.28); k.userData.musculo = 'panturrilha'; joelho.add(k);  // panturrilha
     const tornozelo = new THREE.Group(); tornozelo.position.y = -L.canela; joelho.add(tornozelo);
     const tenis = box(0.2, 0.07, 0.088, COR.tenis); tenis.position.set(0.048, -0.032, 0); tornozelo.add(tenis);
     const bico = sph(0.044, COR.tenis, 16, 12); bico.scale.set(1.1, 0.8, 1); bico.position.set(0.13, -0.04, 0); tornozelo.add(bico);
@@ -124,7 +126,7 @@ function makeFigure() {
     return { s, quadril, joelho, tornozelo };
   });
 
-  const fig = { raiz, coluna, cabeca, bracos, pernas };
+  const fig = { raiz, coluna, cabeca, bracos, pernas, raboPivo, tronco };
   fig.resetar = () => {
     raiz.position.set(0, 0.93, 0); raiz.quaternion.identity(); coluna.quaternion.identity(); cabeca.quaternion.identity();
     for (const b of bracos) { b.ombro.quaternion.identity(); b.cotovelo.quaternion.identity(); b.punho.quaternion.identity(); }
@@ -655,48 +657,160 @@ export function criarCena(id) {
       return r;
     },
     descartar() {
-      cena.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material.map) o.material.map.dispose(); } });
+      cena.traverse(o => {
+        if (!o.isMesh) return;
+        o.geometry.dispose();
+        if (o.material.map) o.material.map.dispose();
+        if (o.material.userData?.proprio) o.material.dispose(); // materiais clonados para o destaque
+      });
+    },
+  };
+}
+
+// ── Camadas de movimento (motion-skills) ───────────────────────────────
+// Por cima da pose principal: músculo em destaque, respiração e rabo de cavalo
+// com atraso. Tudo é função de t (determinístico), como a própria pose.
+const MUSCULOS = {
+  agachamento: ['coxa', 'gluteo'], legpress: ['coxa', 'gluteo'], extensora: ['coxa'], flexora: ['coxa'],
+  supino: ['tronco', 'braco'], remada: ['tronco', 'braco'], puxada: ['tronco', 'braco'],
+  desenvolvimento: ['ombro', 'braco'], rosca: ['braco'], triceps: ['braco'], lateral: ['ombro'],
+  voador: ['tronco', 'ombro'], stiff: ['coxa', 'gluteo'], pelvica: ['gluteo', 'coxa'],
+  afundo: ['coxa', 'gluteo'], panturrilha: ['panturrilha'], abdominal: ['tronco'], prancha: ['tronco'],
+};
+const ESFORCO = new Set(['Subida', 'Puxada', 'Extensão', 'Flexão', 'Fechando']);
+
+function prepararCamadas(sc, meta) {
+  const alvos = MUSCULOS[meta.id] ?? [];
+  const brilho = [];
+  // Halo (fresnel): casca inflada pela normal que brilha nas bordas — legível sobre pele e tecido escuro
+  const halo = new THREE.ShaderMaterial({
+    uniforms: { cor: { value: new THREE.Color(0xff6fa0) }, forca: { value: 0 } },
+    vertexShader: `
+      uniform float forca; varying vec3 vN; varying vec3 vV;
+      void main() {
+        vec3 p = position + normal * (0.006 + 0.01 * forca);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 cor; uniform float forca; varying vec3 vN; varying vec3 vV;
+      void main() {
+        float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
+        gl_FragColor = vec4(cor, (0.18 + 0.82 * f) * forca);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  halo.userData.proprio = true;
+  const cascas = [];
+  sc.fig.raiz.traverse(o => {
+    if (o.isMesh && alvos.includes(o.userData.musculo)) {
+      o.material = o.material.clone(); o.material.userData.proprio = true;
+      o.material.emissive = new THREE.Color(0xe8799f); o.material.emissiveIntensity = 0;
+      // tecido escuro pede menos brilho para não virar magenta
+      o.material.userData.ganho = o.userData.musculo === 'gluteo' ? 0.35 : o.userData.musculo === 'tronco' ? 0.6 : 0.62;
+      brilho.push(o.material); cascas.push(o);
+    }
+  });
+  for (const o of cascas) { const c = new THREE.Mesh(o.geometry, halo); c.renderOrder = 2; c.castShadow = false; c.receiveShadow = false; o.add(c); }
+
+  const iEsf = meta.estatico ? 0 : meta.fases.findIndex(f => ESFORCO.has(f));
+  const R = ritmoDe(meta);
+  const { raboPivo, tronco, cabeca } = sc.fig;
+  const qCab = new THREE.Quaternion(), baixo = new THREE.Vector3(), d0 = new THREE.Vector3(-0.523, -0.852, 0);
+  const qGrav = new THREE.Quaternion(), qBal = new THREE.Quaternion(), eixoZ = new THREE.Vector3(0, 0, 1), alvo = new THREE.Vector3();
+
+  return {
+    iEsforco: iEsf,
+    aplicar(t) {
+      const r = repeticao(t, R);
+      const esforco = meta.estatico ? 1 : (r.fase === iEsf ? Math.sin(Math.PI * r.prog) : 0);
+      // Músculo: sempre marcado de leve, mais forte no esforço, com pulso suave
+      const pulso = 0.5 + 0.5 * Math.sin(t * 6.0);
+      const k = meta.estatico ? 0.7 + 0.15 * Math.sin(t * 1.6) : 0.3 + 0.7 * Math.pow(esforco, 0.7);
+      for (const m of brilho) m.emissiveIntensity = k * 0.55 * m.userData.ganho;
+      halo.uniforms.forca.value = k * (0.85 + 0.15 * pulso * (meta.estatico ? 1 : esforco));
+      // Respiração: expira no esforço (tronco recolhe), inspira na volta
+      const b = meta.estatico ? Math.sin(t * 1.6) : r.fase === -1 ? 0 : (r.fase === iEsf ? -1 : 0.7) * Math.sin(Math.PI * r.prog);
+      tronco.scale.set(0.78 * (1 + 0.03 * b), 1 + 0.008 * b, 1.42 * (1 + 0.022 * b));
+      // Rabo de cavalo: pende pela gravidade e balança atrasado em relação ao corpo
+      sc.fig.raiz.updateMatrixWorld(true);
+      cabeca.getWorldQuaternion(qCab);
+      baixo.set(0, -1, 0).applyQuaternion(qCab.invert());
+      alvo.copy(d0).lerp(baixo, 0.75).normalize();
+      qGrav.setFromUnitVectors(d0, alvo);
+      const e0 = r.e, e1 = repeticao(t - 0.16, R).e, e2 = repeticao(t - 0.34, R).e;
+      qBal.setFromAxisAngle(eixoZ, (e0 - e1) * 1.6 - (e1 - e2) * 0.7 + 0.04 * Math.sin(t * 2.3));
+      raboPivo.quaternion.copy(qGrav).multiply(qBal);
+      return { esforco, respira: r.fase === -1 ? null : r.fase === iEsf ? 'expire' : 'inspire' };
     },
   };
 }
 
 // ── Player (um por exercício aberto) ───────────────────────────────────
 const EIXO_Y = new THREE.Vector3(0, 1, 0);
-function posicionarCamera(cam, id, girado) {
+/** Azimutes (lado e "outro ângulo") ao redor do alvo, para mover a câmera em arco. */
+function geometriaCamera(id) {
   const c = POR_ID[id].cam;
   const alvo = new THREE.Vector3(...c.alvo), pos = new THREE.Vector3(...c.pos);
-  if (girado) {
-    // Outro ângulo: de lado → quase de frente; de frente → de lado; 3/4 → de frente (anilhas não tampam)
-    const d = pos.clone().sub(alvo);
-    const az = Math.atan2(d.z, d.x), raio = Math.hypot(d.x, d.z);
-    const novo = c.alt ?? (Math.abs(az) < 0.4 ? 1.3 : Math.abs(az) > 0.8 ? 0.3 : 0.08);
-    pos.set(alvo.x + Math.cos(novo) * raio, pos.y, alvo.z + Math.sin(novo) * raio);
-  }
-  cam.position.copy(pos); cam.lookAt(alvo);
+  const d = pos.clone().sub(alvo);
+  const az0 = Math.atan2(d.z, d.x), raio = Math.hypot(d.x, d.z);
+  // Outro ângulo: de lado → quase de frente; de frente → de lado; 3/4 → de frente (anilhas não tampam)
+  const az1 = c.alt ?? (Math.abs(az0) < 0.4 ? 1.3 : Math.abs(az0) > 0.8 ? 0.3 : 0.08);
+  return { alvo, y: pos.y, raio, az0, az1 };
+}
+function posicionarCamera(cam, id, girado) {
+  const g = geometriaCamera(id); const az = girado ? g.az1 : g.az0;
+  cam.position.set(g.alvo.x + Math.cos(az) * g.raio, g.y, g.alvo.z + Math.sin(az) * g.raio); cam.lookAt(g.alvo);
+}
+
+export interface QuadroAnimacao {
+  e: number; fase: number; prog: number
+  /** 0..1 — intensidade do esforço agora (para a interface pulsar junto) */
+  esforco: number
+  /** dica de fôlego da fase atual (null nas pausas) */
+  respira: 'expire' | 'inspire' | null
+  /** repetições completas (ou segundos, nos isométricos) */
+  contagem: number
 }
 
 /**
  * Liga a animação `id` a um <canvas>. Só desenha quando o canvas está visível na tela.
- * aoQuadro(rep) recebe a fase atual a cada quadro (para a interface acender a fase).
+ * Pausar, câmera lenta e troca de ângulo acontecem com transição suave (slow in / slow out).
  */
-export function criarPlayer(canvas: HTMLCanvasElement, id: string, opcoes: { aoQuadro?: (rep: { e: number; fase: number; prog: number }) => void; tocando?: boolean } = {}) {
-  const { aoQuadro } = opcoes; let tocando = opcoes.tocando ?? true;
+export function criarPlayer(canvas: HTMLCanvasElement, id: string, opcoes: {
+  aoQuadro?: (q: QuadroAnimacao) => void; tocando?: boolean; cameraViva?: boolean
+} = {}) {
+  const { aoQuadro, cameraViva = true } = opcoes;
   if (!POR_ID[id]) return null;
+  const meta = CATALOGO.find(c => c.id === id);
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
   r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const amb = prepararRenderer(r);
   r.setClearColor(COR.fundo, 1);
   const sc = criarCena(id);
+  const camadas = prepararCamadas(sc, meta);
   const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
-  let t = 0, vel = 1, girado = false, visivel = true, raf = 0, antes = performance.now();
-  posicionarCamera(cam, id, girado);
+  const g = geometriaCamera(id);
+  let tocando = opcoes.tocando ?? true;
+  let t = 0, vel = tocando ? 1 : 0, velAlvo = 1, girado = false, mix = 0, relogio = 0;
+  let visivel = true, raf = 0, antes = performance.now();
 
   function tamanho() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
   }
-  function desenhar() { const rep = sc.posar(t); r.render(sc.cena, cam); aoQuadro?.(rep); }
+  function desenhar() {
+    const rep = sc.posar(t);
+    const extra = camadas.aplicar(t);
+    // Câmera: arco entre os dois ângulos + balanço ambiente lento e sutil
+    let az = g.az0 + (g.az1 - g.az0) * mix, y = g.y;
+    if (cameraViva) { az += 0.07 * Math.sin(relogio * 0.37); y += 0.04 * Math.sin(relogio * 0.29 + 1); }
+    cam.position.set(g.alvo.x + Math.cos(az) * g.raio, y, g.alvo.z + Math.sin(az) * g.raio); cam.lookAt(g.alvo);
+    r.render(sc.cena, cam);
+    aoQuadro?.({ ...rep, ...extra, contagem: meta.estatico ? Math.floor(t) : Math.floor(t / CICLO) });
+  }
   const ro = new ResizeObserver(() => { tamanho(); desenhar(); }); ro.observe(canvas);
   const io = new IntersectionObserver(([e]) => { visivel = e.isIntersecting; }); io.observe(canvas);
   tamanho(); desenhar();
@@ -704,15 +818,21 @@ export function criarPlayer(canvas: HTMLCanvasElement, id: string, opcoes: { aoQ
   function quadro(agora) {
     raf = requestAnimationFrame(quadro);
     const dt = Math.min(0.1, (agora - antes) / 1000); antes = agora;
-    if (!visivel || !tocando) return;
+    if (!visivel) return;
+    // Transições amortecidas (independentes da taxa de quadros)
+    vel += ((tocando ? velAlvo : 0) - vel) * (1 - Math.exp(-6 * dt));
+    mix += ((girado ? 1 : 0) - mix) * (1 - Math.exp(-3.5 * dt));
+    const parado = !tocando && vel < 0.002 && Math.abs((girado ? 1 : 0) - mix) < 0.002;
+    if (parado) return; // pausado e câmera assentada: não gasta bateria
+    if (cameraViva) relogio += dt;
     t += dt * vel; desenhar();
   }
   raf = requestAnimationFrame(quadro);
 
   return {
     tocar(v) { tocando = v; },
-    velocidade(v) { vel = v; },
-    girar(v) { girado = v; posicionarCamera(cam, id, girado); desenhar(); },
+    velocidade(v) { velAlvo = v; },
+    girar(v) { girado = v; },
     destruir() {
       cancelAnimationFrame(raf); ro.disconnect(); io.disconnect();
       sc.descartar(); amb?.dispose(); r.dispose(); r.forceContextLoss();
