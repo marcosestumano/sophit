@@ -9,7 +9,7 @@ import { dateKey } from '@/lib/dates'
 import { TreinosListAdmin } from '@/components/admin/TreinosListAdmin'
 import { EvolucaoAnual } from '@/components/treinos/EvolucaoAnual'
 import {
-  anoDe, mesDoTreino, mesKey, mesKeyDe, MESES_CURTOS, nomeMes, nomeMesAno, somaMes,
+  anoDe, mesDoTreino, mesKey, mesKeyDe, MESES_CURTOS, nomeMes, nomeMesAno, planoDoMes, somaMes,
 } from '@/lib/periodizacao'
 import { sortTreinos, cn } from '@/lib/utils'
 import type { Exercicio } from '@/types'
@@ -44,7 +44,9 @@ export function PlanoAnualAdmin({ userId, treinos }: { userId: string; treinos: 
     return m
   }, [treinos])
 
-  const doMes = useMemo(() => sortTreinos(porMes.get(mesSel) ?? []), [porMes, mesSel])
+  // Plano vigente no mês: os treinos próprios ou, se não houver, os herdados do mês anterior
+  const plano = useMemo(() => planoDoMes(treinos, mesSel, hoje), [treinos, mesSel, hoje])
+  const doMes = useMemo(() => sortTreinos(plano.treinos), [plano])
 
   // Mês anterior mais próximo que tem treinos (base para copiar)
   const mesBase = useMemo(() => {
@@ -58,7 +60,7 @@ export function PlanoAnualAdmin({ userId, treinos }: { userId: string; treinos: 
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { setCopiando(false); setErro('Sua sessão expirou. Entre de novo.'); return }
     const base = sortTreinos(porMes.get(origem) ?? [])
-    const inicio = doMes.length
+    const inicio = plano.herdado ? 0 : doMes.length
     const { error } = await supabase.from('treinos').insert(base.map((t, i) => ({
       user_id: userId,
       admin_id: user.id,
@@ -106,19 +108,24 @@ export function PlanoAnualAdmin({ userId, treinos }: { userId: string; treinos: 
         {MESES_CURTOS.map((nome, i) => {
           const key = mesKeyDe(ano, i + 1)
           const qtd = porMes.get(key)?.length ?? 0
+          const vigente = qtd ? null : planoDoMes(treinos, key, hoje)
           const sel = key === mesSel
           const atual = key === hoje
           return (
             <button key={key} role="tab" aria-selected={sel} onClick={() => setMesSel(key)}
               className={cn('rounded-lg border px-2 py-2 text-left transition-colors min-h-[56px]',
                 sel ? 'border-brand-500 bg-brand-500/10' : 'border-border hover:bg-muted/40',
-                key < hoje && qtd === 0 && !sel && 'opacity-60')}>
+                key < hoje && qtd === 0 && !vigente?.herdado && !sel && 'opacity-60')}>
               <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                 {nome}
                 {atual && <span className="h-1.5 w-1.5 rounded-full bg-brand-500" aria-label="mês atual" />}
               </span>
               <span className="block text-[11px] text-muted-foreground">
-                {qtd ? `${qtd} treino${qtd !== 1 ? 's' : ''}` : '—'}
+                {qtd
+                  ? `${qtd} treino${qtd !== 1 ? 's' : ''}`
+                  : vigente?.herdado && vigente.origem
+                    ? `de ${MESES_CURTOS[Number(vigente.origem.slice(5, 7)) - 1].toLowerCase()}`
+                    : '—'}
               </span>
             </button>
           )
@@ -133,6 +140,11 @@ export function PlanoAnualAdmin({ userId, treinos }: { userId: string; treinos: 
             <h3 className="font-medium text-foreground">Treinos de {nomeMesAno(mesSel)}</h3>
             {mesSel === hoje && (
               <span className="text-xs px-2 py-0.5 rounded-full bg-brand-100 text-brand-800 dark:bg-brand-900/30">Mês atual</span>
+            )}
+            {plano.herdado && plano.origem && (
+              <span className="text-xs px-2 py-0.5 rounded-full border border-border text-muted-foreground">
+                Seguindo {nomeMes(plano.origem).toLowerCase()}
+              </span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -150,6 +162,18 @@ export function PlanoAnualAdmin({ userId, treinos }: { userId: string; treinos: 
 
         {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
 
+        {plano.herdado && plano.origem && (
+          <div className="rounded-lg border border-brand-500/30 bg-brand-500/5 px-4 py-3">
+            <p className="text-sm text-foreground">
+              {nomeMes(mesSel)} não tem treinos próprios: o aluno está seguindo os {doMes.length} treino{doMes.length !== 1 ? 's' : ''} de {nomeMes(plano.origem).toLowerCase()}{anoDe(plano.origem) !== anoDe(mesSel) ? ` de ${anoDe(plano.origem)}` : ''}.
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Editar os treinos abaixo altera os de {nomeMes(plano.origem).toLowerCase()}. Para ajustar só {nomeMes(mesSel).toLowerCase()}, copie os treinos e edite as cópias.
+              Se criar um treino novo aqui, {nomeMes(mesSel).toLowerCase()} passa a ter só ele.
+            </p>
+          </div>
+        )}
+
         {doMes.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-muted/20 p-6 text-center">
             <p className="text-sm text-foreground">Nenhum treino montado para {nomeMes(mesSel).toLowerCase()}.</p>
@@ -160,7 +184,7 @@ export function PlanoAnualAdmin({ userId, treinos }: { userId: string; treinos: 
             </p>
           </div>
         ) : (
-          <TreinosListAdmin treinos={doMes} userId={userId} />
+          <TreinosListAdmin key={plano.origem ?? mesSel} treinos={doMes} userId={userId} />
         )}
       </div>
 

@@ -213,7 +213,7 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remoc
   anoAtual: number
   registros: RegistroDetalhado[]
   diasPreparo: string[]
-  meses: { mes: number; diasTreinados: number; treinosNoPlano: number }[]
+  meses: { mes: number; diasTreinados: number; treinosNoPlano: number; herdadoDe: string | null }[]
   /** Painel do profissional: lista as cargas do dia com opção de remover */
   remocao?: { userId: string; onRemovido: (id: string) => void }
 }) {
@@ -325,7 +325,9 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remoc
           </div>
           <div>
             <p className="text-[22px] leading-none tracking-[-0.02em] text-foreground tabular-nums">{resumoMes.treinosNoPlano || '–'}</p>
-            <p className="text-xs text-muted-foreground mt-1">{resumoMes.treinosNoPlano ? `treino${resumoMes.treinosNoPlano !== 1 ? 's' : ''} no plano` : 'sem plano montado'}</p>
+            <p className="text-xs text-muted-foreground mt-1">{resumoMes.treinosNoPlano
+              ? `treino${resumoMes.treinosNoPlano !== 1 ? 's' : ''} no plano${resumoMes.herdadoDe ? ` (de ${MESES[Number(resumoMes.herdadoDe.slice(5, 7)) - 1].toLowerCase()})` : ''}`
+              : 'sem plano montado'}</p>
           </div>
         </div>
 

@@ -64,6 +64,25 @@ export function planoDoAluno<T extends TreinoMensal>(treinos: T[], hoje: string 
   }
 }
 
+/**
+ * Plano vigente em um mês. Se o mês não tem treinos próprios e já chegou,
+ * vale o mês montado mais recente antes dele (mesma regra de planoDoAluno).
+ * Meses futuros sem treinos não herdam: o aluno ainda não chegou lá.
+ */
+export function planoDoMes<T extends TreinoMensal>(treinos: T[], mes: string, hoje: string = mesKey()) {
+  const proprios = treinos.filter(t => mesDoTreino(t) === mes)
+  if (proprios.length || mes > hoje) {
+    return { treinos: proprios, origem: proprios.length ? mes : null, herdado: false }
+  }
+  const anteriores = Array.from(new Set(treinos.map(mesDoTreino))).filter(m => m < mes).sort()
+  const origem = anteriores[anteriores.length - 1] ?? null
+  return {
+    treinos: origem ? treinos.filter(t => mesDoTreino(t) === origem) : [],
+    origem,
+    herdado: !!origem,
+  }
+}
+
 // ── Evolução anual ─────────────────────────────────────────
 
 export interface RegistroCarga {
@@ -77,6 +96,8 @@ export interface MesResumo {
   key: string
   mes: number
   treinosNoPlano: number
+  /** Mês ('yyyy-MM-01') de onde vêm os treinos, quando o mês não tem treinos próprios */
+  herdadoDe: string | null
   diasTreinados: number
   registros: number
 }
@@ -105,10 +126,12 @@ export function evolucaoAnual(registros: RegistroCarga[], treinos: TreinoMensal[
     const key = mesKeyDe(ano, i + 1)
     const prefixo = key.slice(0, 7)
     const regs = doAno.filter(r => r.data_registro.startsWith(prefixo))
+    const plano = planoDoMes(treinos, key)
     return {
       key,
       mes: i + 1,
-      treinosNoPlano: treinos.filter(t => mesDoTreino(t) === key).length,
+      treinosNoPlano: plano.treinos.length,
+      herdadoDe: plano.herdado ? plano.origem : null,
       diasTreinados: new Set([...regs.map(r => r.data_registro), ...preparoDoAno.filter(d => d.startsWith(prefixo))]).size,
       registros: regs.length,
     }
