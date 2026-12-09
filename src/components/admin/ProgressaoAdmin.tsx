@@ -10,6 +10,7 @@ import { TrendingUp, TrendingDown, Minus, Loader2, ChevronDown, ChevronUp } from
 import { format } from 'date-fns'
 import { parseKey } from '@/lib/dates'
 import { ptBR } from 'date-fns/locale'
+import { HistoricoCargas } from '@/components/treinos/HistoricoCargas'
 
 interface Props {
   userId: string
@@ -36,6 +37,7 @@ export function ProgressaoAdmin({ userId, treinoId, treinoTitulo, exercicios }: 
       .eq('user_id', userId)
       .eq('treino_id', treinoId)
       .order('data_registro', { ascending: true })
+      .order('created_at', { ascending: true })
 
     const grouped: Record<string, any[]> = {}
     for (const row of data ?? []) {
@@ -127,19 +129,17 @@ export function ProgressaoAdmin({ userId, treinoId, treinoTitulo, exercicios }: 
                     </div>
                   )}
 
-                  {/* Tabela de histórico */}
-                  <div className="mt-2 space-y-1">
-                    {[...hist].reverse().slice(0, 5).map((h: any) => (
-                      <div key={h.id} className="flex items-center justify-between text-xs p-2 rounded-lg bg-muted/30">
-                        <span className="text-muted-foreground">
-                          {format(parseKey(h.data_registro), "dd/MM/yyyy")}
-                        </span>
-                        <span className="text-muted-foreground">{h.series}×{h.reps}</span>
-                        <span className="font-medium text-foreground">{h.carga} kg</span>
-                        {h.observacoes && <span className="text-muted-foreground italic truncate max-w-[120px]">{h.observacoes}</span>}
-                      </div>
-                    ))}
-                  </div>
+                  {/* Histórico — o profissional pode remover carga lançada no exercício errado */}
+                  <HistoricoCargas
+                    className="mt-2"
+                    titulo="Últimos registros"
+                    registros={[...hist].reverse().slice(0, 10)}
+                    userId={userId}
+                    onRemovido={id => setDados(d => ({
+                      ...d,
+                      [ex.nome]: (d[ex.nome] ?? []).filter((r: any) => r.id !== id),
+                    }))}
+                  />
                   <div className="border-b border-border mt-4 last:hidden" />
                 </div>
               )
