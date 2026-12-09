@@ -820,6 +820,119 @@ const POSES = [
       P.fio.ligar(no, P.polia);
     },
   },
+  // ── Leva 2 (dez/2026): glúteo, core e carregamento ──
+  {
+    id: 'step_up',
+    cam: { pos: [1.15, 1.55, 4.2], alvo: [0.12, 1.0, 0] },
+    build(c) {
+      const cx = box(0.46, 0.4, 0.5, COR.estofado); cx.position.set(0.32, 0.2, 0); c.add(cx);
+      const hs = S.map(() => { const h = halter(); c.add(h); return h; });
+      return { hs };
+    },
+    pose(f, P, e) {
+      const k = e * e * (3 - 2 * e);
+      pose(f, V(lerp(0.0, 0.27, e), lerp(0.79, 1.25, k), 0), 0, lerp(-0.22, -0.04, e));
+      // perna da frente (direita) apoiada na caixa; a de trás sai do chão e sobe com o joelho
+      const tras = V(lerp(-0.14, 0.24, k), 0.07 + 0.78 * Math.pow(e, 1.6) + 0.06 * Math.sin(Math.PI * e), -0.11);
+      pernasIK(f, [tras, V(0.33, 0.47, 0.11)],
+        [quadrilMundo(f, 0).add(V(1, 0.2, -0.05)), quadrilMundo(f, 1).add(V(1, 0, 0.05))],
+        [qPe(lerp(-0.6, 0, Math.min(1, e * 2.2)), 0.05), qPe(0, -0.05)]);
+      const maos = S.map((s, i) => ombroMundo(f, i).add(V(0.01, -0.5, s * 0.06)));
+      maos.forEach((m, i) => { P.hs[i].position.copy(m); P.hs[i].quaternion.setFromEuler(new THREE.Euler(0, Math.PI / 2, 0)); });
+      bracosIK(f, maos, S.map((s, i) => ombroMundo(f, i).add(V(-0.6, -0.2, s * 0.15))));
+    },
+  },
+  {
+    id: 'abducao_polia',
+    cam: { pos: [3.75, 1.4, 0.55], alvo: [0, 0.88, -0.1] },
+    build(c) {
+      c.add(tubo(V(0, 0, -0.62), V(0, 2.1, -0.62), 0.06));
+      const base = box(0.5, 0.04, 0.4, COR.escuro); base.position.set(0, 0.02, -0.62); c.add(base);
+      const roda = cyl(0.045, 0.045, 0.04, COR.escuro, 16); roda.position.set(0, 0.14, -0.56); roda.rotation.z = Math.PI / 2; c.add(roda);
+      const fio = cabo(); c.add(fio);
+      const can = cyl(0.05, 0.05, 0.08, COR.acento, 18); c.add(can);
+      return { fio, can, polia: V(0, 0.14, -0.56) };
+    },
+    pose(f, P, e) {
+      pose(f, V(0, 0.92, 0.05), 0, 0);
+      f.raiz.rotation.x = -0.2; f.raiz.updateMatrixWorld(true);
+      const h = S.map((s, i) => quadrilMundo(f, i));
+      const a = lerp(0.04, 0.72, e);
+      const torn = h[1].clone().add(V(0.02, -Math.cos(a) * 0.82, Math.sin(a) * 0.82));
+      pernasIK(f, [V(0.0, 0.07, -0.08), torn], [h[0].clone().add(V(1, 0, 0)), h[1].clone().add(V(1, 0, 0))], [qPe(0, 0.05), qPe(0, -0.05 - a * 0.2)]);
+      f.pernas[1].tornozelo.getWorldPosition(P.can.position); P.can.position.add(V(0, 0.04, 0));
+      P.can.quaternion.setFromUnitVectors(V(0, 1, 0), torn.clone().sub(h[1]).normalize());
+      P.fio.ligar(P.polia, P.can.position);
+      bracosIK(f, [V(0.06, 1.12, -0.56), h[1].clone().add(V(0.02, 0.1, 0.1))],
+        [ombroMundo(f, 0).add(V(-0.3, -0.5, 0.1)), ombroMundo(f, 1).add(V(-0.3, -0.2, 0.8))]);
+    },
+  },
+  {
+    id: 'kickback_polia',
+    cam: { pos: [0.3, 1.35, 3.3], alvo: [0.08, 0.82, 0] },
+    build(c) {
+      c.add(tubo(V(0.66, 0, 0), V(0.66, 2.1, 0), 0.06));
+      const base = box(0.4, 0.04, 0.5, COR.escuro); base.position.set(0.66, 0.02, 0); c.add(base);
+      const roda = cyl(0.045, 0.045, 0.04, COR.escuro, 16); roda.rotation.x = Math.PI / 2; roda.position.set(0.6, 0.14, 0.1); c.add(roda);
+      const fio = cabo(); c.add(fio);
+      const can = cyl(0.05, 0.05, 0.08, COR.acento, 18); c.add(can);
+      return { fio, can, polia: V(0.6, 0.14, 0.1) };
+    },
+    pose(f, P, e) {
+      pose(f, V(0, 0.9, 0), -0.5, -0.1);
+      const h = S.map((s, i) => quadrilMundo(f, i));
+      const th = lerp(0.62, -0.42, e); // ângulo da perna em relação ao corpo: à frente → para trás
+      const dir = V(Math.sin(th - 0.5), -Math.cos(th - 0.5), 0);
+      const torn = h[1].clone().addScaledVector(dir, 0.8).setZ(0.1);
+      pernasIK(f, [V(0.02, 0.07, -0.1), torn],
+        [h[0].clone().add(V(1, 0, 0)), h[1].clone().addScaledVector(dir, 0.4).add(V(Math.cos(th - 0.5), Math.sin(th - 0.5), 0))],
+        [qPe(0, 0.05), qPe(th - 0.5 - 0.35, 0)]);
+      f.pernas[1].tornozelo.getWorldPosition(P.can.position); P.can.position.addScaledVector(dir, -0.04);
+      P.can.quaternion.setFromUnitVectors(V(0, 1, 0), dir);
+      P.fio.ligar(P.polia, P.can.position);
+      bracosIK(f, S.map(s => V(0.6, 1.0, s * 0.12)), S.map((s, i) => ombroMundo(f, i).add(V(-0.1, -0.6, s * 0.5))));
+    },
+  },
+  {
+    id: 'dead_bug',
+    cam: { pos: [1.0, 1.5, 3.6], alvo: [0.2, 0.3, 0] },
+    build(c) { const t = box(1.8, 0.015, 0.6, COR.chao); t.position.set(0.05, 0.008, 0); c.add(t); return {}; },
+    pose(f, P, e, t = 0) {
+      pose(f, V(0.02, 0.12, 0), Math.PI / 2, 0);
+      quatMundo(f.cabeca, Q().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2 - 0.12)));
+      // a cada repetição troca o lado: braço de um lado e perna do outro se estendem juntos
+      const lado = Math.floor(t / CICLO) % 2; // 0: braço esq. + perna dir.
+      const mesa = (i) => quadrilMundo(f, i).add(V(0.41, 0.42, 0));
+      const longe = (i) => quadrilMundo(f, i).add(V(0.79, 0.16, 0));
+      const pernaAtiva = lado === 0 ? 1 : 0, bracoAtivo = lado === 0 ? 0 : 1;
+      pernasIK(f, S.map((s, i) => (i === pernaAtiva ? mesa(i).lerp(longe(i), e) : mesa(i))),
+        S.map((s, i) => quadrilMundo(f, i).add(V(0.5, 1.2, 0))),
+        S.map((s, i) => qPe(Math.PI / 2 - 0.3 + (i === pernaAtiva ? -0.5 * e : 0), 0)));
+      const maos = S.map((s, i) => {
+        const o = ombroMundo(f, i); const ph = i === bracoAtivo ? lerp(0, 1.4, e) : 0;
+        return o.add(V(-Math.sin(ph) * 0.5, Math.cos(ph) * 0.5, -s * 0.02));
+      });
+      bracosIK(f, maos, S.map((s, i) => ombroMundo(f, i).add(V(0.3, 0.3, s * 0.8))));
+    },
+  },
+  {
+    id: 'carregamento',
+    cam: { pos: [2.5, 1.45, 2.0], alvo: [0.02, 0.9, 0] },
+    build(c) { const h = halter(); h.scale.setScalar(1.35); c.add(h); return { h }; },
+    pose(f, P, e, t = 0) {
+      // caminhada no lugar com um halter pesado só na mão direita; o tronco não pode inclinar
+      const g = t * Math.PI * 1.7;
+      pose(f, V(0, 0.9 + 0.012 * Math.cos(2 * g), 0), 0, 0.02);
+      pernasIK(f, S.map((s, i) => {
+        const ph = g + i * Math.PI;
+        return V(0.14 * Math.sin(ph), 0.07 + Math.max(0, 0.09 * Math.cos(ph)), s * 0.11);
+      }), S.map((s, i) => quadrilMundo(f, i).add(V(1, 0, 0))), S.map(() => qPe()));
+      const om = S.map((s, i) => ombroMundo(f, i));
+      const maos = [om[0].clone().add(V(0.1 * Math.sin(g + Math.PI), -0.48, -0.05)), om[1].clone().add(V(0.02, -0.5, 0.06))];
+      P.h.position.copy(maos[1]); P.h.quaternion.setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
+      bracosIK(f, maos, S.map((s, i) => om[i].clone().add(V(-0.6, -0.2, s * 0.2))));
+    },
+  },
 ];
 
 // Cadeira extensora / flexora (mesma máquina)
@@ -954,8 +1067,9 @@ const MUSCULOS = {
   remada_curvada: ['tronco', 'braco'], remada_alta: ['ombro', 'braco'], supino_inclinado: ['tronco', 'ombro'],
   mesa_flexora: ['coxa'], triceps_testa: ['braco'], abdominal_infra: ['tronco'], gluteo_coice: ['gluteo'],
   panturrilha_leg: ['panturrilha'], triceps_frances: ['braco'],
+  step_up: ['coxa', 'gluteo'], abducao_polia: ['gluteo'], kickback_polia: ['gluteo'], dead_bug: ['tronco'], carregamento: ['tronco'],
 };
-const ESFORCO = new Set(['Subida', 'Puxada', 'Extensão', 'Flexão', 'Fechando', 'Abrindo']);
+const ESFORCO = new Set(['Subida', 'Puxada', 'Extensão', 'Flexão', 'Fechando', 'Abrindo', 'Estende']);
 
 function prepararCamadas(sc, meta) {
   const alvos = MUSCULOS[meta.id] ?? [];
