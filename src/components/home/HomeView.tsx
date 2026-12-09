@@ -5,10 +5,11 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { Flame, Dumbbell, Utensils, HeartPulse, ArrowRight, Play, Check, Scale, Droplets, Info, RotateCw, Loader2 } from 'lucide-react'
+import { Flame, Dumbbell, Utensils, HeartPulse, ArrowRight, Play, Check, Scale, Droplets, Info, RotateCw, Loader2, Moon } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
 import { Sheet } from '@/components/app/Sheet'
 import { AppScreen, SectionTitle, ProgressBar, IconChip, CORES } from '@/components/app/AppShell'
-import { dateKey, weekDays, DIAS_CURTOS, currentStreak, bestStreak, letraTreino, parseKey } from '@/lib/dates'
+import { dateKey, weekDays, DIAS_CURTOS, currentStreak, bestStreak, letraTreino, parseKey, MAX_DESCANSOS_SEGUIDOS } from '@/lib/dates'
 import { somaMacros, round, ordenarRefeicoes } from '@/lib/dieta'
 import type { DietaPlano, DietaRefeicao, CardioPrescricao } from '@/types'
 import { cn } from '@/lib/utils'
@@ -17,7 +18,10 @@ import { ConviteAvisos } from '@/components/home/ConviteAvisos'
 type Tab = 'treino' | 'dieta' | 'cardio'
 
 interface Props {
+  userId: string
   nome: string
+  /** Dias ('yyyy-MM-dd') marcados como descanso */
+  descansos?: string[]
   treinos: { id: string; titulo: string; lista_exercicios: any[] }[]
   progressoes: { treino_id: string; data_registro: string }[]
   plano: DietaPlano | null
@@ -52,6 +56,30 @@ export function HomeView(p: Props) {
   const [recarregando, startRecarregar] = useTransition()
   const [regrasOpen, setRegrasOpen] = useState(false)
 
+  // Dias de descanso: pausam a sequência em vez de zerar
+  const [descansos, setDescansos] = useState(() => new Set(p.descansos ?? []))
+  const [salvandoDescanso, setSalvandoDescanso] = useState(false)
+  const [erroDescanso, setErroDescanso] = useState<string | null>(null)
+
+  async function alternarDescanso(k: string) {
+    const marcar = !descansos.has(k)
+    setSalvandoDescanso(true)
+    setErroDescanso(null)
+    const tabela = createClient().from('dias_descanso')
+    const { error } = marcar
+      ? await tabela.upsert({ user_id: p.userId, data: k }, { onConflict: 'user_id,data', ignoreDuplicates: true })
+      : await tabela.delete().eq('user_id', p.userId).eq('data', k)
+    setSalvandoDescanso(false)
+    if (error) {
+      console.error('Erro ao salvar descanso:', error)
+      setErroDescanso(error.message.includes('dias_descanso')
+        ? 'O dia de descanso ainda não está disponível. Avise seu profissional.'
+        : 'Não foi possível salvar. Confira a conexão e tente de novo.')
+      return
+    }
+    setDescansos(s => { const n = new Set(s); marcar ? n.add(k) : n.delete(k); return n })
+  }
+
   const dados = useMemo(() => {
     const treinoDays = new Set(p.progressoes.map(x => x.data_registro))
     const cardioDays = new Set(p.cardioRegistros.map(x => x.data))
@@ -68,15 +96,17 @@ export function HomeView(p: Props) {
     return { treinoDays, cardioDays, dietaDays, anyDays, checksPorDia }
   }, [p.progressoes, p.cardioRegistros, p.checks, refeicoes])
 
-  const streak = currentStreak(k => dados.anyDays.has(k), today)
-  const recorde = Math.max(bestStreak(dados.anyDays), streak)
-  const sTreino = currentStreak(k => dados.treinoDays.has(k), today)
+  // Descanso pausa as sequências geral, de treino e de cardio. A dieta segue valendo no descanso.
+  const ehDescanso = (k: string) => descansos.has(k)
+  const streak = currentStreak(k => dados.anyDays.has(k), today, ehDescanso)
+  const recorde = Math.max(bestStreak(dados.anyDays, descansos), streak)
+  const sTreino = currentStreak(k => dados.treinoDays.has(k), today, ehDescanso)
   const sDieta = currentStreak(k => dados.dietaDays.has(k), today)
-  const sCardio = currentStreak(k => dados.cardioDays.has(k), today)
+  const sCardio = currentStreak(k => dados.cardioDays.has(k), today, ehDescanso)
 
   // O aluno pode trocar o treino de hoje (ex.: era o A, mas vai fazer o B)
   const [escolhidoId, setEscolhidoId] = useState<string | null>(null)
-  const treinoHojePendente = p.treinos.length > 0 && !dados.treinoDays.has(todayKey)
+  const treinoHojePendente = p.treinos.length > 0 && !dados.treinoDays.has(todayKey) && !descansos.has(todayKey)
   const sugeridoHoje = treinoHojePendente ? proximoTreino(p.treinos, p.progressoes, todayKey) : null
   const idxEscolhido = escolhidoId ? p.treinos.findIndex(t => t.id === escolhidoId) : -1
   const proxHoje = sugeridoHoje && idxEscolhido >= 0
@@ -86,12 +116,13 @@ export function HomeView(p: Props) {
 
   const semana = weekDays(today)
   const categorias = [
-    p.treinos.length > 0 && { label: 'Treino', cor: CORES.treino, feito: (k: string) => dados.treinoDays.has(k) },
+    p.treinos.length > 0 && { label: 'Treino', cor: CORES.treino, feito: (k: string) => dados.treinoDays.has(k),
+      descanso: (k: string) => descansos.has(k) && !dados.treinoDays.has(k) },
     refeicoes.length > 0 && { label: 'Dieta', cor: CORES.dieta, feito: (k: string) => dados.dietaDays.has(k) },
     p.cardioPrescricoes.length > 0 && { label: 'Cardio', cor: CORES.cardio, feito: (k: string) => dados.cardioDays.has(k) },
-  ].filter(Boolean) as { label: string; cor: string; feito: (k: string) => boolean }[]
+  ].filter(Boolean) as { label: string; cor: string; feito: (k: string) => boolean; descanso?: (k: string) => boolean }[]
   const statusDia = (k: string) => categorias.length
-    ? ': ' + categorias.map(c => `${c.label.toLowerCase()} ${c.feito(k) ? 'feito' : 'pendente'}`).join(', ')
+    ? ': ' + categorias.map(c => `${c.label.toLowerCase()} ${c.feito(k) ? 'feito' : c.descanso?.(k) ? 'descanso' : 'pendente'}`).join(', ')
     : ''
   const selLabel = selected === todayKey ? 'Hoje' : format(parseKey(selected), "EEE, dd", { locale: ptBR })
 
@@ -148,8 +179,9 @@ export function HomeView(p: Props) {
           <Regra t="Dieta" d="Dias seguidos com todas as refeições do plano marcadas como feitas." />
           <Regra t="Cardio" d="Dias seguidos com pelo menos um cardio registrado." />
           <Regra t="Recorde" d="A maior sequência geral dos últimos 120 dias." />
+          <Regra t="Dia de descanso" d={`Marque o dia como descanso no resumo de treino. A sequência fica pausada: o descanso não soma, mas também não zera. Vale para a sequência geral, de treino e de cardio, até ${MAX_DESCANSOS_SEGUIDOS} descansos seguidos.`} />
         </dl>
-        <p className="text-sm text-muted-foreground mt-5">Se hoje ainda não teve atividade, a sequência conta até ontem. Ela só zera quando um dia inteiro passa em branco.</p>
+        <p className="text-sm text-muted-foreground mt-5">Se hoje ainda não teve atividade, a sequência conta até ontem. Ela só zera quando um dia inteiro passa em branco sem ser descanso.</p>
       </Sheet>
 
       {/* Semana */}
@@ -166,7 +198,7 @@ export function HomeView(p: Props) {
               <span className={cn('text-xs font-medium', ativo ? 'opacity-70' : 'text-muted-foreground')}>{DIAS_CURTOS[i]}</span>
               <span className="text-lg leading-tight">{format(d, 'd')}</span>
               <span className="flex gap-[3px] mt-1 h-[7px]" aria-hidden="true">
-                {categorias.map(c => <Dot key={c.label} color={c.cor} on={c.feito(k)} />)}
+                {categorias.map(c => <Dot key={c.label} color={c.cor} on={c.feito(k)} rest={!c.feito(k) && !!c.descanso?.(k)} />)}
               </span>
             </button>
           )
@@ -179,6 +211,7 @@ export function HomeView(p: Props) {
             <span key={c.label} className="flex items-center gap-1.5"><Dot color={c.cor} on />{c.label}</span>
           ))}
           <span className="flex items-center gap-1.5"><Dot color="hsl(var(--muted-foreground))" on={false} />pendente</span>
+          {p.treinos.length > 0 && <span className="flex items-center gap-1.5"><Dot color={CORES.treino} on={false} rest />descanso</span>}
         </p>
       )}
 
@@ -188,7 +221,9 @@ export function HomeView(p: Props) {
         <div className="mt-2">
           {falhas.has(TAB_FALHA[tab]) ? <Vazio texto={`Não foi possível carregar ${TAB_FALHA_TXT[tab]}. Toque em "Tentar de novo" acima.`} /> : <>
           {tab === 'treino' && <TreinoResumo {...p} selected={selected} todayKey={todayKey} treinoDays={dados.treinoDays}
-            escolhidoId={escolhidoId} onEscolher={setEscolhidoId} />}
+            escolhidoId={escolhidoId} onEscolher={setEscolhidoId}
+            descanso={descansos.has(selected)} onDescanso={() => alternarDescanso(selected)}
+            salvandoDescanso={salvandoDescanso} erroDescanso={erroDescanso} />}
           {tab === 'dieta' && <DietaResumo plano={p.plano} refeicoes={refeicoes} checados={dados.checksPorDia.get(selected)} />}
           {tab === 'cardio' && <CardioResumo prescricoes={p.cardioPrescricoes} registros={p.cardioRegistros} selected={selected} />}
           </>}
@@ -260,8 +295,9 @@ function StreakRow({ icon: Icon, label, v }: { icon: any; label: string; v: numb
   )
 }
 
-/** Feito = ponto cheio; pendente = só o contorno. A forma muda, não só a cor. */
-function Dot({ color, on }: { color: string; on: boolean }) {
+/** Feito = ponto cheio; pendente = só o contorno; descanso = traço. A forma muda, não só a cor. */
+function Dot({ color, on, rest }: { color: string; on: boolean; rest?: boolean }) {
+  if (rest) return <span className="h-[3px] w-[7px] rounded-full flex-shrink-0 self-center" style={{ background: color, opacity: 0.7 }} />
   return (
     <span className="h-[7px] w-[7px] rounded-full flex-shrink-0"
       style={on ? { background: color } : { boxShadow: `inset 0 0 0 1.5px ${color}`, opacity: 0.55 }} />
@@ -292,9 +328,11 @@ function Vazio({ texto }: { texto: string }) {
   return <p className="py-4 opacity-80">{texto}</p>
 }
 
-function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays, escolhidoId, onEscolher }: Props & {
+function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays, escolhidoId, onEscolher,
+  descanso, onDescanso, salvandoDescanso, erroDescanso }: Props & {
   selected: string; todayKey: string; treinoDays: Set<string>
   escolhidoId: string | null; onEscolher: (id: string | null) => void
+  descanso: boolean; onDescanso: () => void; salvandoDescanso: boolean; erroDescanso: string | null
 }) {
   if (!treinos.length) return <Vazio texto="Seu profissional ainda não montou seus treinos. Eles aparecem aqui assim que forem prescritos." />
 
@@ -302,6 +340,19 @@ function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays, es
     .map(id => treinos.find(t => t.id === id)).filter(Boolean) as Props['treinos']
   const naSemana = weekDays(parseKey(selected)).map(dateKey).filter(k => treinoDays.has(k)).length
   const rodape = <p className="text-sm opacity-70 mt-3">{naSemana} treino{naSemana !== 1 ? 's' : ''} nesta semana</p>
+
+  // Marcar/desmarcar descanso: só hoje e dias passados da semana exibida
+  const podeDescanso = selected <= todayKey
+  const botaoDescanso = podeDescanso && (
+    <>
+      <button type="button" onClick={onDescanso} disabled={salvandoDescanso} aria-pressed={descanso}
+        className="press mt-4 h-11 px-4 rounded-full border border-current text-sm font-medium inline-flex items-center gap-2 opacity-80 hover:opacity-100 disabled:opacity-50">
+        {salvandoDescanso ? <Loader2 className="h-4 w-4 animate-spin" /> : <Moon className="h-4 w-4" strokeWidth={1.75} />}
+        {descanso ? 'Desfazer descanso' : selected === todayKey ? 'Hoje é dia de descanso' : 'Marcar como descanso'}
+      </button>
+      {erroDescanso && <p role="alert" className="text-sm mt-2 text-[#f2a7a1] dark:text-destructive">{erroDescanso}</p>}
+    </>
+  )
 
   // Dia com registro: mostra o que foi feito
   if (feitos.length) {
@@ -314,12 +365,26 @@ function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays, es
     )
   }
 
+  // Dia marcado como descanso (hoje ou passado)
+  if (descanso && podeDescanso) {
+    return (
+      <div>
+        <p className="flex items-center gap-2 opacity-80"><Moon className="h-5 w-5" strokeWidth={1.75} /> Dia de descanso</p>
+        <p className="text-[28px] leading-tight tracking-[-0.03em] mt-1">Recuperação</p>
+        <p className="opacity-70 mt-1">Sua sequência fica pausada hoje: não soma, mas também não zera.</p>
+        <div>{botaoDescanso}</div>
+        {rodape}
+      </div>
+    )
+  }
+
   // Dia passado sem registro: não oferece "Iniciar" (a carga sairia com a data de hoje)
   if (selected < todayKey) {
     return (
       <div>
         <p className="text-[28px] leading-tight tracking-[-0.03em]">Sem treino registrado</p>
-        <p className="opacity-70 mt-1">Nenhuma carga foi registrada neste dia.</p>
+        <p className="opacity-70 mt-1">Nenhuma carga foi registrada neste dia. Se foi descanso, marque para não perder a sequência.</p>
+        <div>{botaoDescanso}</div>
         {rodape}
       </div>
     )
@@ -377,6 +442,7 @@ function TreinoResumo({ treinos, progressoes, selected, todayKey, treinoDays, es
       <Link href={`/dashboard/treinos?t=${treino.id}&iniciar=1`} className="btn-primary w-full mt-4 h-12 hidden lg:flex">
         <Play className="h-4 w-4 fill-current" /> Iniciar treino
       </Link>
+      <div>{botaoDescanso}</div>
       {rodape}
     </div>
   )

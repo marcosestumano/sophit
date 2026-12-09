@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Loader2, TrendingUp, TrendingDown, Minus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2, TrendingUp, TrendingDown, Minus, Moon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { evolucaoAnual, mesKey, MESES, MESES_CURTOS, type RegistroCarga, type TreinoMensal } from '@/lib/periodizacao'
 import { cn } from '@/lib/utils'
@@ -36,6 +36,14 @@ async function buscarDiasPreparo(userId: string, ano: number): Promise<string[]>
   return Array.from(new Set((data ?? []).map(d => d.data as string)))
 }
 
+/** Dias marcados como descanso pelo aluno (tabela da migration 010; se não existir, ignora). */
+async function buscarDiasDescanso(userId: string, ano: number): Promise<string[]> {
+  const { data, error } = await createClient().from('dias_descanso').select('data')
+    .eq('user_id', userId).gte('data', `${ano}-01-01`).lte('data', `${ano}-12-31`).limit(1000)
+  if (error) return []
+  return (data ?? []).map(d => String(d.data).slice(0, 10))
+}
+
 async function buscarRegistros(userId: string, ano: number): Promise<{ data: RegistroDetalhado[]; erro: string | null }> {
   const supabase = createClient()
   const todos: RegistroDetalhado[] = []
@@ -64,6 +72,7 @@ export function EvolucaoAnual({ userId, treinos, ano: anoControlado, variante = 
 
   const [registros, setRegistros] = useState<RegistroDetalhado[]>([])
   const [diasPreparo, setDiasPreparo] = useState<string[]>([])
+  const [diasDescanso, setDiasDescanso] = useState<string[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
 
@@ -71,10 +80,11 @@ export function EvolucaoAnual({ userId, treinos, ano: anoControlado, variante = 
     let vivo = true
     setCarregando(true)
     setErro(null)
-    Promise.all([buscarRegistros(userId, ano), buscarDiasPreparo(userId, ano)]).then(([{ data, erro }, preparo]) => {
+    Promise.all([buscarRegistros(userId, ano), buscarDiasPreparo(userId, ano), buscarDiasDescanso(userId, ano)]).then(([{ data, erro }, preparo, descanso]) => {
       if (!vivo) return
       setRegistros(data)
       setDiasPreparo(preparo)
+      setDiasDescanso(descanso)
       setErro(erro)
       setCarregando(false)
     })
@@ -121,7 +131,7 @@ export function EvolucaoAnual({ userId, treinos, ano: anoControlado, variante = 
         {carregando ? (
           <div className="h-[280px] flex items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
         ) : (
-          <CalendarioTreinos ano={ano} anoAtual={anoAtual} registros={registros} diasPreparo={diasPreparo} meses={ev.meses}
+          <CalendarioTreinos ano={ano} anoAtual={anoAtual} registros={registros} diasPreparo={diasPreparo} diasDescanso={diasDescanso} meses={ev.meses}
             remocao={variante === 'admin' ? { userId, onRemovido: id => setRegistros(r => r.filter(x => x.id !== id)) } : undefined} />
         )}
       </div>
@@ -208,11 +218,12 @@ function hojeISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remocao }: {
+function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, diasDescanso, meses, remocao }: {
   ano: number
   anoAtual: number
   registros: RegistroDetalhado[]
   diasPreparo: string[]
+  diasDescanso: string[]
   meses: { mes: number; diasTreinados: number; treinosNoPlano: number; herdadoDe: string | null }[]
   /** Painel do profissional: lista as cargas do dia com opção de remover */
   remocao?: { userId: string; onRemovido: (id: string) => void }
@@ -251,6 +262,9 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remoc
   const celulas: (number | null)[] = [...Array(inicio).fill(null), ...Array.from({ length: totalDias }, (_, i) => i + 1)]
   const resumoMes = meses[mes]
   const infoSel = diaSel ? dias.get(diaSel) : undefined
+  const descansos = useMemo(() => new Set(diasDescanso), [diasDescanso])
+  const descansoSel = !!diaSel && descansos.has(diaSel)
+  const descansosNoMes = Array.from(descansos).filter(d => d.startsWith(`${prefixo}-`)).length
   const registrosDoDia = useMemo(
     () => (remocao && diaSel ? registros.filter(r => r.data_registro?.slice(0, 10) === diaSel) : [])
       .map(r => ({ ...r, carga: r.carga ?? 0, rotulo: r.exercicio_nome })),
@@ -288,6 +302,8 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remoc
             const info = dias.get(iso)
             const comCarga = !!info && info.exercicios.length > 0
             const soPreparo = !!info && !comCarga && info.preparo
+            // Descanso só aparece quando o dia não teve atividade (se treinou, vale o treino)
+            const descanso = !info && descansos.has(iso)
             const futuro = iso > hoje
             const ehHoje = iso === hoje
             const selecionado = iso === diaSel
@@ -295,11 +311,12 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remoc
               <button key={iso} type="button" disabled={futuro}
                 onClick={() => setDiaSel(selecionado ? null : iso)}
                 aria-pressed={selecionado}
-                aria-label={`${dia} de ${MESES[mes]}${comCarga ? ', treinou' : soPreparo ? ', mobilidade ou ativação' : ''}`}
+                aria-label={`${dia} de ${MESES[mes]}${comCarga ? ', treinou' : soPreparo ? ', mobilidade ou ativação' : descanso ? ', descanso' : ''}`}
                 style={comCarga ? { backgroundColor: ROSA } : soPreparo ? { backgroundColor: 'rgba(232,121,159,0.2)' } : undefined}
                 className={cn(
                   'aspect-square rounded-lg text-xs tabular-nums flex items-center justify-center transition-colors',
-                  comCarga ? 'text-white font-medium' : soPreparo ? 'text-foreground font-medium' : 'text-foreground hover:bg-muted',
+                  comCarga ? 'text-white font-medium' : soPreparo ? 'text-foreground font-medium'
+                    : descanso ? 'text-muted-foreground border border-dashed border-[#e8799f] hover:bg-muted' : 'text-foreground hover:bg-muted',
                   futuro && 'text-muted-foreground/40 hover:bg-transparent cursor-default',
                   ehHoje && !selecionado && 'ring-1 ring-inset ring-foreground/40',
                   selecionado && 'ring-2 ring-offset-1 ring-offset-background ring-[#d45f88]',
@@ -313,6 +330,7 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remoc
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: ROSA }} />Carga registrada</span>
           <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'rgba(232,121,159,0.2)' }} />Só mobilidade/ativação</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm border border-dashed border-[#e8799f]" />Descanso</span>
         </div>
       </div>
 
@@ -329,6 +347,12 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remoc
               ? `treino${resumoMes.treinosNoPlano !== 1 ? 's' : ''} no plano${resumoMes.herdadoDe ? ` (de ${MESES[Number(resumoMes.herdadoDe.slice(5, 7)) - 1].toLowerCase()})` : ''}`
               : 'sem plano montado'}</p>
           </div>
+          {descansosNoMes > 0 && (
+            <div>
+              <p className="text-[22px] leading-none tracking-[-0.02em] text-foreground tabular-nums">{descansosNoMes}</p>
+              <p className="text-xs text-muted-foreground mt-1">descanso{descansosNoMes !== 1 ? 's' : ''} marcado{descansosNoMes !== 1 ? 's' : ''}</p>
+            </div>
+          )}
         </div>
 
         <div className="rounded-lg bg-muted/30 border border-border p-3 min-h-[72px]">
@@ -339,8 +363,13 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remoc
               <p className="text-xs font-medium text-foreground">
                 {Number(diaSel.slice(8, 10))} de {MESES[Number(diaSel.slice(5, 7)) - 1].toLowerCase()}
               </p>
+              {descansoSel && (
+                <p className="text-xs text-muted-foreground mt-1 inline-flex items-center gap-1.5">
+                  <Moon className="h-3.5 w-3.5" strokeWidth={1.75} /> Marcado como dia de descanso{infoSel ? ', mas teve atividade' : ''}
+                </p>
+              )}
               {!infoSel ? (
-                <p className="text-xs text-muted-foreground mt-1">Nenhum treino registrado neste dia.</p>
+                !descansoSel && <p className="text-xs text-muted-foreground mt-1">Nenhum treino registrado neste dia.</p>
               ) : (
                 <div className="mt-1 space-y-1">
                   {infoSel.preparo && <p className="text-xs text-muted-foreground">Mobilidade/ativação marcada como feita</p>}

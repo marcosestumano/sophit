@@ -27,6 +27,9 @@ export default async function DashboardPage() {
   // Mobilidade/ativação marcadas também contam como dia de treino (tabela opcional: sem ela, ignora)
   const checksRes = await supabase.from('treino_checks').select('treino_id, data').eq('user_id', user.id).gte('data', desde)
   const progressoes = juntarAtividade(progRes.data ?? [], checksRes.data ?? [])
+  // Dias de descanso (tabela da migration 010; sem ela, ignora)
+  const descansoRes = await supabase.from('dias_descanso').select('data').eq('user_id', user.id).gte('data', desde)
+  if (descansoRes.error) console.error('[home] dias_descanso:', descansoRes.error.message)
 
   const plano = planoRes.data?.[0] ?? null
   let refeicoes: any[] = []
@@ -57,7 +60,9 @@ export default async function DashboardPage() {
 
   return (
     <HomeView
+      userId={user.id}
       nome={nome}
+      descansos={(descansoRes.data ?? []).map(d => String(d.data).slice(0, 10))}
       treinos={sortTreinos(planoDoAluno((treinosRes.data ?? []) as any[]).atuais)}
       progressoes={progressoes}
       plano={plano}
