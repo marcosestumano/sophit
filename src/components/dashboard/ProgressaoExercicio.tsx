@@ -12,6 +12,7 @@ import { useDescanso } from '@/components/treinos/Descanso'
 import { IncentivoFlutuante } from '@/components/treinos/MensagemCarga'
 import { AnimacaoExercicio } from '@/components/treinos/AnimacaoExercicio'
 import { MiniaturaExercicio } from '@/components/treinos/MiniaturaExercicio'
+import { HistoricoCargas } from '@/components/treinos/HistoricoCargas'
 import { mensagemCarga } from '@/lib/incentivo'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -83,9 +84,11 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
       .eq('user_id', userId)
       .eq('treino_id', treinoId)
       .eq('exercicio_nome', exercicio.nome)
-      .order('data_registro', { ascending: true })
+      // Os 20 mais recentes (desc) e depois volta para ordem cronológica
+      .order('data_registro', { ascending: false })
+      .order('created_at', { ascending: false })
       .limit(20)
-    setHistorico(data ?? [])
+    setHistorico((data ?? []).reverse())
     setLoading(false)
   }
 
@@ -290,26 +293,13 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
               </ResponsiveContainer>
             )}
 
-            {/* Histórico em tabela */}
-            {historico.length > 0 && (
-              <div className="mt-3 space-y-1.5 max-h-48 overflow-y-auto">
-                <p className="text-xs font-medium text-muted-foreground">Histórico</p>
-                {[...historico].reverse().map((h) => (
-                  <div key={h.id} className="flex items-center justify-between text-xs p-2 rounded-lg bg-muted/30">
-                    <span className="text-muted-foreground">
-                      {format(parseKey(h.data_registro), "dd 'de' MMM", { locale: ptBR })}
-                    </span>
-                    <div className="flex gap-3">
-                      <span className="text-muted-foreground">{h.series}×{h.reps}</span>
-                      <span className="font-medium text-foreground">{h.carga} kg</span>
-                    </div>
-                    {h.observacoes && (
-                      <span className="text-muted-foreground italic truncate max-w-[100px]">{h.observacoes}</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            {/* Histórico — permite remover registro salvo por engano */}
+            <HistoricoCargas
+              className="mt-3"
+              registros={[...historico].reverse()}
+              userId={userId}
+              onRemovido={id => setHistorico(h => h.filter(x => x.id !== id))}
+            />
           </div>
         </div>
       )}

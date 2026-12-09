@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useDescanso } from '@/components/treinos/Descanso'
 import { IncentivoFlutuante } from '@/components/treinos/MensagemCarga'
 import { AnimacaoExercicio } from '@/components/treinos/AnimacaoExercicio'
+import { HistoricoCargas, type RegistroHistorico } from '@/components/treinos/HistoricoCargas'
 import { animacaoDoExercicio } from '@/lib/animacoes/catalogo'
 import { mensagemCarga, type RegistroCarga } from '@/lib/incentivo'
 import { dateKey } from '@/lib/dates'
@@ -61,6 +62,10 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
   const [ultimas, setUltimas] = useState<Record<string, Ultimas>>({})
   // Histórico de cada exercício (mais antigo → mais novo), para as mensagens de incentivo
   const [historicos, setHistoricos] = useState<Record<string, RegistroCarga[]>>({})
+  // Registros de cada exercício (mais novo → mais antigo), para listar e permitir remover
+  const [registros, setRegistros] = useState<Record<string, RegistroHistorico[]>>({})
+  // Muda quando um registro é removido, para recarregar últimas cargas e incentivos
+  const [versao, setVersao] = useState(0)
   // Exercício em foco: só ele mostra o card de incentivo (evita 3 mensagens de uma vez)
   const [focado, setFocado] = useState(0)
   const [carregando, setCarregando] = useState(false)
@@ -77,26 +82,29 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
   useEffect(() => {
     let vivo = true
     setCarregando(true)
-    createClient().from('progressao_exercicios').select('exercicio_nome, carga, series, reps, data_registro')
+    createClient().from('progressao_exercicios').select('id, exercicio_nome, carga, series, reps, observacoes, data_registro')
       .eq('user_id', userId).eq('treino_id', treinoId)
       .in('exercicio_nome', exercicios.map(e => e.nome))
-      .order('data_registro', { ascending: false }).limit(60)
+      .order('data_registro', { ascending: false }).order('created_at', { ascending: false }).limit(60)
       .then(({ data }) => {
         if (!vivo) return
         const m: Record<string, Ultimas> = {}
         const h: Record<string, RegistroCarga[]> = {}
+        const r: Record<string, RegistroHistorico[]> = {}
         for (const e of exercicios) {
-          const regs = (data ?? []).filter(r => r.exercicio_nome === e.nome)
+          const regs = (data ?? []).filter(x => x.exercicio_nome === e.nome)
           m[e.nome] = { ultima: regs[0] ? Number(regs[0].carga) : null, anterior: regs[1] ? Number(regs[1].carga) : null }
           h[e.nome] = [...regs].reverse()
+          r[e.nome] = regs.slice(0, 10)
         }
         setUltimas(m)
         setHistoricos(h)
+        setRegistros(r)
         setCarregando(false)
       })
     return () => { vivo = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, treinoId, saved])
+  }, [userId, treinoId, saved, versao])
 
   function concluirRodada() {
     const n = Math.min(feitas + 1, rodadas)
@@ -271,6 +279,24 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
               Cada exercício entra na sua própria progressão de carga, como se fosse feito separado.
             </p>
           </div>
+
+          {/* Histórico de cada exercício — permite remover carga salva no exercício errado */}
+          {exercicios.some(e => registros[e.nome]?.length) && (
+            <div className="space-y-4">
+              {exercicios.map((e, i) => (
+                <HistoricoCargas
+                  key={e.nome + i}
+                  titulo={`Histórico · ${numeroInicial + i} ${e.nome}`}
+                  registros={registros[e.nome] ?? []}
+                  userId={userId}
+                  onRemovido={rid => {
+                    setRegistros(r => ({ ...r, [e.nome]: (r[e.nome] ?? []).filter(x => x.id !== rid) }))
+                    setVersao(v => v + 1)
+                  }}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
