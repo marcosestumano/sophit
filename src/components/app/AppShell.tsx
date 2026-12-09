@@ -64,7 +64,9 @@ export const CORES = {
   treino: 'var(--cor-treino)',
   dieta: 'var(--cor-dieta)',
   cardio: 'var(--cor-cardio)',
+  agua: 'var(--cor-agua)',
   treinoTint: 'rgba(232,121,159,0.18)',
   dietaTint: 'rgba(63,122,82,0.13)',
   cardioTint: 'rgba(58,104,168,0.13)',
+  aguaTint: 'rgba(42,126,166,0.14)',
 }

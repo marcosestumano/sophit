@@ -30,6 +30,11 @@ export default async function DashboardPage() {
   // Dias de descanso (tabela da migration 010; sem ela, ignora)
   const descansoRes = await supabase.from('dias_descanso').select('data').eq('user_id', user.id).gte('data', desde)
   if (descansoRes.error) console.error('[home] dias_descanso:', descansoRes.error.message)
+  // Água de hoje e meta própria (tabelas da migration 011; sem elas, o card só mostra a meta)
+  const [aguaRes, aguaCfgRes] = await Promise.all([
+    supabase.from('agua_registros').select('ml, data').eq('user_id', user.id).gte('data', format(subDays(new Date(), 1), 'yyyy-MM-dd')),
+    supabase.from('agua_config').select('meta_ml').eq('user_id', user.id).maybeSingle(),
+  ])
 
   const plano = planoRes.data?.[0] ?? null
   let refeicoes: any[] = []
@@ -63,6 +68,10 @@ export default async function DashboardPage() {
       userId={user.id}
       nome={nome}
       descansos={(descansoRes.data ?? []).map(d => String(d.data).slice(0, 10))}
+      agua={aguaRes.error ? null : {
+        registros: (aguaRes.data ?? []).map(r => ({ ml: Number(r.ml), data: String(r.data).slice(0, 10) })),
+        metaPropriaMl: aguaCfgRes.data?.meta_ml ?? null,
+      }}
       treinos={sortTreinos(planoDoAluno((treinosRes.data ?? []) as any[]).atuais)}
       progressoes={progressoes}
       plano={plano}

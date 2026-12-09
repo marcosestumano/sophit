@@ -14,6 +14,7 @@ import { somaMacros, round, ordenarRefeicoes } from '@/lib/dieta'
 import type { DietaPlano, DietaRefeicao, CardioPrescricao } from '@/types'
 import { cn } from '@/lib/utils'
 import { ConviteAvisos } from '@/components/home/ConviteAvisos'
+import { metaAgua, fmtL } from '@/lib/agua'
 
 type Tab = 'treino' | 'dieta' | 'cardio'
 
@@ -22,6 +23,8 @@ interface Props {
   nome: string
   /** Dias ('yyyy-MM-dd') marcados como descanso */
   descansos?: string[]
+  /** Água registrada (ontem e hoje, filtrado pelo dia local aqui) e meta própria. null = tabela indisponível */
+  agua?: { registros: { ml: number; data: string }[]; metaPropriaMl: number | null } | null
   treinos: { id: string; titulo: string; lista_exercicios: any[] }[]
   progressoes: { treino_id: string; data_registro: string }[]
   plano: DietaPlano | null
@@ -253,15 +256,7 @@ export function HomeView(p: Props) {
       {falhas.has('progresso')
         ? <div className="app-card p-4 text-muted-foreground">Não foi possível carregar sua avaliação física.</div>
         : <ProgressoCard avaliacoes={p.avaliacoes} />}
-      {p.plano?.agua_litros ? (
-        <div className="app-card mt-3 p-4 flex items-center gap-4">
-          <IconChip icon={Droplets} color={CORES.cardio} tint={CORES.cardioTint} size={48} />
-          <div>
-            <p className="text-[28px] leading-[1.1] tracking-[-0.03em] text-foreground">{String(p.plano.agua_litros).replace('.', ',')} L</p>
-            <p className="text-xs font-medium text-muted-foreground">Meta de água por dia</p>
-          </div>
-        </div>
-      ) : null}
+      <AguaCard agua={p.agua} aguaLitrosPlano={p.plano?.agua_litros ?? null} todayKey={todayKey} />
       {mostrarBarra && proxHoje && (
         <>
           <div className="h-16 lg:hidden" aria-hidden="true" />
@@ -273,6 +268,38 @@ export function HomeView(p: Props) {
         </>
       )}
     </AppScreen>
+  )
+}
+
+/** Água de hoje: atalho para a tela de registro */
+function AguaCard({ agua, aguaLitrosPlano, todayKey }: { agua: Props['agua']; aguaLitrosPlano: number | null; todayKey: string }) {
+  const meta = metaAgua(aguaLitrosPlano, agua?.metaPropriaMl)
+  // Sem a tabela de água: mantém o card antigo, só com a meta do profissional
+  if (!agua) {
+    if (meta.origem !== 'profissional') return null
+    return (
+      <div className="app-card mt-3 p-4 flex items-center gap-4">
+        <IconChip icon={Droplets} color={CORES.agua} tint={CORES.aguaTint} size={48} />
+        <div>
+          <p className="text-[28px] leading-[1.1] tracking-[-0.03em] text-foreground">{fmtL(meta.ml)} L</p>
+          <p className="text-xs font-medium text-muted-foreground">Meta de água por dia</p>
+        </div>
+      </div>
+    )
+  }
+  const hoje = agua.registros.filter(r => r.data === todayKey).reduce((s, r) => s + r.ml, 0)
+  return (
+    <Link href="/dashboard/agua" className="lift app-card mt-3 p-4 flex items-center gap-4">
+      <IconChip icon={Droplets} color={CORES.agua} tint={CORES.aguaTint} size={48} />
+      <div className="flex-1 min-w-0">
+        <p className="text-[28px] leading-[1.1] tracking-[-0.03em] text-foreground">
+          {fmtL(hoje)} <span className="text-base text-muted-foreground tracking-normal">de {fmtL(meta.ml)} L</span>
+        </p>
+        <p className="text-xs font-medium text-muted-foreground">{hoje >= meta.ml ? 'Meta de água atingida' : 'Água hoje · toque para registrar'}</p>
+        <ProgressBar value={meta.ml ? (hoje / meta.ml) * 100 : 0} color={CORES.agua} className="mt-2" />
+      </div>
+      <ArrowRight className="h-5 w-5 text-muted-foreground flex-shrink-0" strokeWidth={1.75} />
+    </Link>
   )
 }
 

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Home, ClipboardList, UserCircle, Dumbbell, Utensils, HeartPulse, ChevronRight } from 'lucide-react'
+import { Home, ClipboardList, UserCircle, Dumbbell, Utensils, HeartPulse, Droplet, ChevronRight } from 'lucide-react'
 import { IconChip, CORES } from '@/components/app/AppShell'
 import { cn } from '@/lib/utils'
 
@@ -13,7 +13,7 @@ export interface PrescricoesResumo {
   cardios: number
 }
 
-const PRESC_ROUTES = ['/dashboard/treinos', '/dashboard/dieta', '/dashboard/cardio']
+const PRESC_ROUTES = ['/dashboard/treinos', '/dashboard/dieta', '/dashboard/cardio', '/dashboard/agua']
 const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`
 
 export function MobileNav({ resumo }: { resumo: PrescricoesResumo }) {
@@ -40,6 +40,8 @@ export function MobileNav({ resumo }: { resumo: PrescricoesResumo }) {
       info: `${plural(resumo.refeicoes, 'refeição', 'refeições')} por dia` },
     { href: '/dashboard/cardio', label: 'Cardio', desc: 'Prescrito e registrado', icon: HeartPulse, cor: CORES.cardio, tint: CORES.cardioTint,
       info: `${plural(resumo.cardios, 'cardio prescrito', 'cardios prescritos')}` },
+    { href: '/dashboard/agua', label: 'Água', desc: 'Quanto você bebeu hoje', icon: Droplet, cor: CORES.agua, tint: CORES.aguaTint,
+      info: 'Registre a cada copo' },
   ]
 
   return (
