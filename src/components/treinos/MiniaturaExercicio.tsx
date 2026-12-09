@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
  */
 
 // Suba a versão quando o visual de uma animação mudar (câmera, pose): as miniaturas são geradas de novo
-const VERSAO = 'v3'
+const VERSAO = 'v4'
 const memoria = new Map<string, string>()
 const chave = (id: string) => `sophit:mini:${VERSAO}:${id}`
 

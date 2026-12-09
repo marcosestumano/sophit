@@ -933,6 +933,43 @@ const POSES = [
       bracosIK(f, maos, S.map((s, i) => om[i].clone().add(V(-0.6, -0.2, s * 0.2))));
     },
   },
+  {
+    id: 'pallof',
+    cam: { pos: [3.45, 1.5, 1.25], alvo: [0.22, 0.86, -0.22], alt: -0.55 },
+    build(c) { return colunaPallof(c, 1.12); },
+    pose(f, P, e) { posePallof(f, P, e, false); },
+  },
+  {
+    id: 'pallof_ajoelhado',
+    cam: { pos: [3.2, 1.25, 1.2], alvo: [0.15, 0.6, -0.22], alt: -0.55 },
+    build(c) {
+      const t = box(0.9, 0.015, 0.7, COR.chao); t.position.set(-0.1, 0.008, 0); c.add(t);
+      return colunaPallof(c, 0.8);
+    },
+    pose(f, P, e) { posePallof(f, P, e, true); },
+  },
+  {
+    id: 'pallof_isometrico',
+    cam: { pos: [3.45, 1.5, 1.25], alvo: [0.22, 0.86, -0.22], alt: -0.55 },
+    build(c) { return colunaPallof(c, 1.12); },
+    // isométrico: braços estendidos o tempo todo; só a respiração e um leve tremor de esforço
+    pose(f, P, e, t = 0) { posePallof(f, P, 1, false, 0.004 * Math.sin(t * 9)); },
+  },
+  {
+    id: 'pallof_elastico',
+    cam: { pos: [3.45, 1.5, 1.25], alvo: [0.22, 0.86, -0.3], alt: -0.55 },
+    build(c) {
+      // poste (gaiola/rack) com o elástico amarrado na altura do peito
+      const poste = box(0.07, 2.0, 0.07, COR.estrutura); poste.position.set(0.12, 1.0, -0.9); c.add(poste);
+      const base = box(0.3, 0.04, 0.3, COR.escuro); base.position.set(0.12, 0.02, -0.9); c.add(base);
+      const no = torneadoLaco([[0.045, -0.025], [0.06, -0.025], [0.06, 0.025], [0.045, 0.025], [0.045, -0.025]], COR.acento, 24);
+      no.position.set(0.12, 1.12, -0.9); c.add(no);
+      const pega = new THREE.Group(); c.add(pega);
+      const fitas = [0, 1].map(() => { const k = cabo(COR.acento, 0.011); c.add(k); return k; });
+      return { pega, fitas, polia: V(0.12, 1.12, -0.86), elastico: true };
+    },
+    pose(f, P, e) { posePallof(f, P, e, false); },
+  },
 ];
 
 // Cadeira extensora / flexora (mesma máquina)
@@ -995,6 +1032,42 @@ function poseAbdutora(f, P, a, lado) {
     P.apoios[i].position.copy(torns[i].clone().add(V(0.05, -0.08, 0)));
   });
   bracosIK(f, S.map(s => V(0.07, 0.53, s * 0.32)), S.map((s, i) => ombroMundo(f, i).add(V(-0.3, -0.5, s * 0.6))));
+}
+
+// Pallof press: coluna com polia na altura da pegada (em pé ou ajoelhada)
+function colunaPallof(c, altura) {
+  c.add(tubo(V(0.1, 0, -0.74), V(0.1, 2.1, -0.74), 0.06));
+  const base = box(0.4, 0.04, 0.5, COR.escuro); base.position.set(0.1, 0.02, -0.74); c.add(base);
+  const roda = cyl(0.045, 0.045, 0.04, COR.escuro, 16); roda.position.set(0.1, altura, -0.68); c.add(roda);
+  const pega = new THREE.Group();
+  const barra = cyl(0.017, 0.017, 0.15, COR.acento, 12); barra.rotation.x = Math.PI / 2; pega.add(barra);
+  const argola = cyl(0.02, 0.02, 0.06, COR.acento, 10); argola.rotation.z = Math.PI / 2; argola.position.set(-0.03, 0, -0.08); pega.add(argola);
+  c.add(pega);
+  const fio = cabo(); c.add(fio);
+  return { pega, fio, polia: V(0.1, altura, -0.66) };
+}
+/** De lado para a carga: só os braços se movem, o tronco resiste à rotação. */
+function posePallof(f, P, e, ajoelhada, tremor = 0) {
+  let base;
+  if (ajoelhada) {
+    pose(f, V(-0.02, 0.52, 0), 0, -0.02);
+    const h = S.map((s, i) => quadrilMundo(f, i));
+    pernasIK(f, S.map((s, i) => h[i].clone().setY(0).add(V(-0.38, 0.075, 0))), S.map((s, i) => h[i].clone().add(V(0.3, -1, 0))), S.map(() => qPe(Math.PI - 0.15, 0)));
+    base = V(0, 0.78, 0);
+  } else {
+    pose(f, V(0, 0.9, 0), 0, -0.02);
+    pernasIK(f, S.map(s => V(0.02, 0.07, s * 0.2)), S.map(s => quadrilMundo(f, (s + 1) / 2).add(V(1, 0, s * 0.3))), S.map(s => qPe(0, -s * 0.12)));
+    base = V(0, 1.08, 0);
+  }
+  const m = V(lerp(0.17, 0.58, e) + tremor, base.y + 0.04 * e, lerp(-0.01, -0.03, e) + tremor);
+  P.pega.position.copy(m);
+  bracosIK(f, S.map(s => m.clone().add(V(-0.01, 0, s * 0.045))), S.map((s, i) => ombroMundo(f, i).add(V(-0.1, -0.6, s * 0.5))));
+  if (P.elastico) {
+    // elástico: duas fitas da amarração até as mãos, esticando conforme os braços estendem
+    P.fitas.forEach((k, i) => k.ligar(P.polia.clone().add(V(0, (i - 0.5) * 0.03, 0)), m.clone().add(V(-0.01, (i - 0.5) * 0.03, -0.04))));
+  } else {
+    P.fio.ligar(P.polia, m.clone().add(V(-0.03, 0, -0.1)));
+  }
 }
 
 // ── Renderizador e cena ────────────────────────────────────────────────
@@ -1067,7 +1140,7 @@ const MUSCULOS = {
   remada_curvada: ['tronco', 'braco'], remada_alta: ['ombro', 'braco'], supino_inclinado: ['tronco', 'ombro'],
   mesa_flexora: ['coxa'], triceps_testa: ['braco'], abdominal_infra: ['tronco'], gluteo_coice: ['gluteo'],
   panturrilha_leg: ['panturrilha'], triceps_frances: ['braco'],
-  step_up: ['coxa', 'gluteo'], abducao_polia: ['gluteo'], kickback_polia: ['gluteo'], dead_bug: ['tronco'], carregamento: ['tronco'],
+  step_up: ['coxa', 'gluteo'], abducao_polia: ['gluteo'], kickback_polia: ['gluteo'], dead_bug: ['tronco'], carregamento: ['tronco'], pallof: ['tronco'], pallof_ajoelhado: ['tronco'], pallof_isometrico: ['tronco'], pallof_elastico: ['tronco'],
 };
 const ESFORCO = new Set(['Subida', 'Puxada', 'Extensão', 'Flexão', 'Fechando', 'Abrindo', 'Estende']);
 

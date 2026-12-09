@@ -96,6 +96,14 @@ export const CATALOGO: AnimacaoInfo[] = [
     chaves: ['dead bug', 'deadbug', 'inseto morto'] },
   { id: 'carregamento', nome: 'Suitcase carry (carregamento unilateral)', grupo: 'Core · oblíquos · pegada', fases: ['Caminhe', 'Caminhe'], estatico: true,
     chaves: ['suitcase', 'suitecase', 'carry', 'farmer', 'fazendeiro', 'carregamento', 'caminhada do fazendeiro'] },
+  { id: 'pallof', nome: 'Pallof press', grupo: 'Core (antirrotação) · oblíquos', fases: ['Estende', 'Volta'],
+    chaves: ['pallof', 'pallof press', 'antirrotacao', 'anti rotacao', 'anti-rotacao', 'antirotacao'] },
+  { id: 'pallof_ajoelhado', nome: 'Pallof press ajoelhado', grupo: 'Core (antirrotação) · oblíquos', fases: ['Estende', 'Volta'],
+    chaves: ['pallof ajoelhado', 'pallof press ajoelhado', 'pallof de joelhos', 'pallof press de joelhos', 'pallof meio ajoelhado', 'pallof semi ajoelhado', 'antirrotacao ajoelhado', 'antirrotacao de joelhos'] },
+  { id: 'pallof_isometrico', nome: 'Pallof isométrico', grupo: 'Core (antirrotação) · oblíquos', fases: ['Sustente', 'Sustente'], estatico: true,
+    chaves: ['pallof isometrico', 'pallof press isometrico', 'pallof hold', 'pallof estatico', 'pallof parado', 'antirrotacao isometrica', 'antirrotacao isometrico'] },
+  { id: 'pallof_elastico', nome: 'Pallof press com elástico', grupo: 'Core (antirrotação) · oblíquos', fases: ['Estende', 'Volta'],
+    chaves: ['pallof elastico', 'pallof com elastico', 'pallof press com elastico', 'pallof press elastico', 'pallof com banda', 'pallof band', 'pallof com faixa', 'antirrotacao com elastico', 'anti-rotacao com elastico', 'anti rotacao com elastico'] },
 ]
 
 export const SEM_ANIMACAO = 'nenhuma'
