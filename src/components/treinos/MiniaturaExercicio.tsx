@@ -9,11 +9,28 @@ import { cn } from '@/lib/utils'
  * Gerada uma vez quando aparece na tela e guardada no aparelho; sem animação, mostra o número.
  */
 
-const VERSAO = 'v1'
+// Suba a versão quando o visual de uma animação mudar (câmera, pose): as miniaturas são geradas de novo
+const VERSAO = 'v2'
 const memoria = new Map<string, string>()
 const chave = (id: string) => `sophit:mini:${VERSAO}:${id}`
 
+// Apaga miniaturas de versões anteriores (uma vez por carregamento)
+let limpo = false
+function limparAntigas() {
+  if (limpo) return
+  limpo = true
+  try {
+    const velhas: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k?.startsWith('sophit:mini:') && !k.startsWith(`sophit:mini:${VERSAO}:`)) velhas.push(k)
+    }
+    velhas.forEach(k => localStorage.removeItem(k))
+  } catch { /* sem storage */ }
+}
+
 function lerCache(id: string) {
+  limparAntigas()
   if (memoria.has(id)) return memoria.get(id)!
   try { const v = localStorage.getItem(chave(id)); if (v) memoria.set(id, v); return v } catch { return null }
 }
