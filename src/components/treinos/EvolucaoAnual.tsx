@@ -5,6 +5,16 @@ import { ChevronLeft, ChevronRight, Loader2, TrendingUp, TrendingDown, Minus } f
 import { createClient } from '@/lib/supabase/client'
 import { evolucaoAnual, mesKey, MESES, MESES_CURTOS, type RegistroCarga, type TreinoMensal } from '@/lib/periodizacao'
 import { cn } from '@/lib/utils'
+import { HistoricoCargas } from '@/components/treinos/HistoricoCargas'
+
+/** Registro com os campos extras usados na lista do dia (remoção pelo profissional) */
+type RegistroDetalhado = RegistroCarga & {
+  id: string
+  series?: number | null
+  reps?: string | null
+  observacoes?: string | null
+  created_at?: string
+}
 
 interface Props {
   userId: string
@@ -26,20 +36,21 @@ async function buscarDiasPreparo(userId: string, ano: number): Promise<string[]>
   return Array.from(new Set((data ?? []).map(d => d.data as string)))
 }
 
-async function buscarRegistros(userId: string, ano: number): Promise<{ data: RegistroCarga[]; erro: string | null }> {
+async function buscarRegistros(userId: string, ano: number): Promise<{ data: RegistroDetalhado[]; erro: string | null }> {
   const supabase = createClient()
-  const todos: RegistroCarga[] = []
+  const todos: RegistroDetalhado[] = []
   for (let de = 0; de < 50_000; de += PAGINA) {
     const { data, error } = await supabase
       .from('progressao_exercicios')
-      .select('treino_id, exercicio_nome, carga, data_registro')
+      .select('id, treino_id, exercicio_nome, carga, series, reps, observacoes, data_registro, created_at')
       .eq('user_id', userId)
       .gte('data_registro', `${ano}-01-01`)
       .lte('data_registro', `${ano}-12-31`)
       .order('data_registro', { ascending: true })
+      .order('created_at', { ascending: true })
       .range(de, de + PAGINA - 1)
     if (error) return { data: todos, erro: error.message }
-    todos.push(...((data ?? []) as RegistroCarga[]))
+    todos.push(...((data ?? []) as RegistroDetalhado[]))
     if (!data || data.length < PAGINA) break
   }
   return { data: todos, erro: null }
@@ -51,7 +62,7 @@ export function EvolucaoAnual({ userId, treinos, ano: anoControlado, variante = 
   const [anoInterno, setAnoInterno] = useState(anoAtual)
   const ano = anoControlado ?? anoInterno
 
-  const [registros, setRegistros] = useState<RegistroCarga[]>([])
+  const [registros, setRegistros] = useState<RegistroDetalhado[]>([])
   const [diasPreparo, setDiasPreparo] = useState<string[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
@@ -110,7 +121,8 @@ export function EvolucaoAnual({ userId, treinos, ano: anoControlado, variante = 
         {carregando ? (
           <div className="h-[280px] flex items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
         ) : (
-          <CalendarioTreinos ano={ano} anoAtual={anoAtual} registros={registros} diasPreparo={diasPreparo} meses={ev.meses} />
+          <CalendarioTreinos ano={ano} anoAtual={anoAtual} registros={registros} diasPreparo={diasPreparo} meses={ev.meses}
+            remocao={variante === 'admin' ? { userId, onRemovido: id => setRegistros(r => r.filter(x => x.id !== id)) } : undefined} />
         )}
       </div>
 
@@ -196,12 +208,14 @@ function hojeISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses }: {
+function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses, remocao }: {
   ano: number
   anoAtual: number
-  registros: RegistroCarga[]
+  registros: RegistroDetalhado[]
   diasPreparo: string[]
   meses: { mes: number; diasTreinados: number; treinosNoPlano: number }[]
+  /** Painel do profissional: lista as cargas do dia com opção de remover */
+  remocao?: { userId: string; onRemovido: (id: string) => void }
 }) {
   const hoje = hojeISO()
   const mesAtual = new Date().getMonth()
@@ -237,6 +251,11 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses }: {
   const celulas: (number | null)[] = [...Array(inicio).fill(null), ...Array.from({ length: totalDias }, (_, i) => i + 1)]
   const resumoMes = meses[mes]
   const infoSel = diaSel ? dias.get(diaSel) : undefined
+  const registrosDoDia = useMemo(
+    () => (remocao && diaSel ? registros.filter(r => r.data_registro?.slice(0, 10) === diaSel) : [])
+      .map(r => ({ ...r, carga: r.carga ?? 0, rotulo: r.exercicio_nome })),
+    [remocao, diaSel, registros],
+  )
 
   function irPara(novo: number) {
     setMes(novo)
@@ -323,7 +342,16 @@ function CalendarioTreinos({ ano, anoAtual, registros, diasPreparo, meses }: {
               ) : (
                 <div className="mt-1 space-y-1">
                   {infoSel.preparo && <p className="text-xs text-muted-foreground">Mobilidade/ativação marcada como feita</p>}
-                  {infoSel.exercicios.length > 0 && (
+                  {remocao && registrosDoDia.length > 0 ? (
+                    <HistoricoCargas
+                      className="pt-1"
+                      titulo={`${registrosDoDia.length} carga${registrosDoDia.length !== 1 ? 's' : ''} registrada${registrosDoDia.length !== 1 ? 's' : ''}`}
+                      registros={registrosDoDia}
+                      userId={remocao.userId}
+                      mostrarData={false}
+                      onRemovido={remocao.onRemovido}
+                    />
+                  ) : infoSel.exercicios.length > 0 && (
                     <p className="text-xs text-foreground leading-relaxed">
                       <span className="text-muted-foreground">{infoSel.exercicios.length} exercício{infoSel.exercicios.length !== 1 ? 's' : ''}: </span>
                       {infoSel.exercicios.join(', ')}

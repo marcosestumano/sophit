@@ -15,6 +15,8 @@ export interface RegistroHistorico {
   reps?: string | null
   observacoes?: string | null
   data_registro: string
+  /** Texto principal da linha (ex.: nome do exercício). Sem ele, mostra as observações. */
+  rotulo?: string
 }
 
 interface Props {
@@ -24,6 +26,8 @@ interface Props {
   /** Chamado depois que o registro foi apagado no banco */
   onRemovido: (id: string) => void
   titulo?: string
+  /** Esconde a data em cada linha (quando a lista já é de um dia só) */
+  mostrarData?: boolean
   className?: string
 }
 
@@ -31,7 +35,7 @@ interface Props {
  * Lista de cargas já registradas, com opção de remover um registro salvo por engano
  * (ex.: carga lançada no exercício errado). Pede confirmação na própria linha antes de apagar.
  */
-export function HistoricoCargas({ registros, userId, onRemovido, titulo = 'Histórico', className }: Props) {
+export function HistoricoCargas({ registros, userId, onRemovido, titulo = 'Histórico', mostrarData = true, className }: Props) {
   const [confirmando, setConfirmando] = useState<string | null>(null)
   const [removendo, setRemovendo] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
@@ -71,7 +75,7 @@ export function HistoricoCargas({ registros, userId, onRemovido, titulo = 'Hist�
               <div key={h.id} role="group" aria-label="Confirmar remoção"
                 className="flex items-center gap-2 text-xs p-2 rounded-lg bg-destructive/10 border border-destructive/30">
                 <span className="flex-1 min-w-0 text-foreground">
-                  Remover <strong className="font-medium">{h.carga} kg</strong> de {data}?
+                  Remover <strong className="font-medium">{h.carga} kg</strong>{h.rotulo ? ` de ${h.rotulo}` : ''}{mostrarData ? ` em ${data}` : ''}?
                 </span>
                 <button type="button" onClick={() => setConfirmando(null)} disabled={ocupado}
                   className="press h-8 px-3 rounded-full text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50">
@@ -88,15 +92,17 @@ export function HistoricoCargas({ registros, userId, onRemovido, titulo = 'Hist�
 
           return (
             <div key={h.id} className="flex items-center gap-3 text-xs pl-2 pr-1 py-1 rounded-lg bg-muted/30">
-              <span className="text-muted-foreground whitespace-nowrap">{data}</span>
-              <span className="flex-1 min-w-0 text-muted-foreground italic truncate">{h.observacoes || ''}</span>
+              {mostrarData && <span className="text-muted-foreground whitespace-nowrap">{data}</span>}
+              {h.rotulo
+                ? <span className="flex-1 min-w-0 text-foreground truncate">{h.rotulo}</span>
+                : <span className="flex-1 min-w-0 text-muted-foreground italic truncate">{h.observacoes || ''}</span>}
               {(h.series || h.reps) && (
                 <span className="text-muted-foreground whitespace-nowrap">{h.series ?? '–'}×{h.reps ?? '–'}</span>
               )}
               <span className="font-medium text-foreground whitespace-nowrap tabular-nums">{h.carga} kg</span>
               <button type="button"
                 onClick={() => { setErro(null); setConfirmando(h.id) }}
-                aria-label={`Remover registro de ${h.carga} kg em ${data}`}
+                aria-label={`Remover registro de ${h.carga} kg${h.rotulo ? ` de ${h.rotulo}` : ''} em ${data}`}
                 title="Remover registro"
                 className="press h-8 w-8 flex-shrink-0 inline-flex items-center justify-center rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10">
                 <Trash2 className="h-3.5 w-3.5" />
