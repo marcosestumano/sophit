@@ -153,28 +153,32 @@ export function AguaView({ userId, aguaLitrosPlano, metaPropriaMl, pesoKg }: Pro
       {erro && <p role="alert" className="form-error mt-3">{erro}</p>}
 
       {/* Registro rápido */}
-      <div className="grid grid-cols-4 gap-2 mt-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4">
         {RECIPIENTES.map(r => {
           const I = r.icon
           return (
             <button key={r.ml} type="button" onClick={() => adicionar(r.ml, r.nome)} disabled={salvando !== null}
               aria-label={`Adicionar ${r.nome.toLowerCase()} de ${r.ml} ml`}
-              className="press app-card flex flex-col items-center justify-center gap-1.5 py-3 min-h-[104px] disabled:opacity-60">
-              <span className="h-10 w-10 rounded-full flex items-center justify-center" style={{ background: CORES.aguaTint, color: CORES.agua }}>
+              className="press app-card min-w-0 flex items-center gap-3 px-3 h-[68px] text-left disabled:opacity-60">
+              <span className="h-10 w-10 flex-shrink-0 rounded-full flex items-center justify-center" style={{ background: CORES.aguaTint, color: CORES.agua }}>
                 {salvando === r.ml ? <Loader2 className="h-5 w-5 animate-spin" /> : <I className="h-5 w-5" strokeWidth={1.75} />}
               </span>
-              <span className="text-sm font-medium text-foreground tabular-nums">{r.ml} ml</span>
-              <span className="text-[13px] text-muted-foreground leading-tight">{r.nome}</span>
+              <span className="min-w-0">
+                <span className="block font-medium text-foreground tabular-nums leading-tight">{r.ml} ml</span>
+                <span className="block text-[13px] text-muted-foreground leading-tight truncate">{r.nome}</span>
+              </span>
             </button>
           )
         })}
         <button type="button" onClick={() => setSheetCustom(true)} disabled={salvando !== null}
-          className="press app-card flex flex-col items-center justify-center gap-1.5 py-3 min-h-[104px] disabled:opacity-60">
-          <span className="h-10 w-10 rounded-full flex items-center justify-center bg-muted text-foreground">
+          className="press app-card min-w-0 flex items-center gap-3 px-3 h-[68px] text-left disabled:opacity-60">
+          <span className="h-10 w-10 flex-shrink-0 rounded-full flex items-center justify-center bg-muted text-foreground">
             <Plus className="h-5 w-5" strokeWidth={1.75} />
           </span>
-          <span className="text-sm font-medium text-foreground">Outro</span>
-          <span className="text-[13px] text-muted-foreground leading-tight">Personalizar</span>
+          <span className="min-w-0">
+            <span className="block font-medium text-foreground leading-tight">Outro</span>
+            <span className="block text-[13px] text-muted-foreground leading-tight truncate">Personalizar</span>
+          </span>
         </button>
       </div>
 
@@ -221,11 +225,11 @@ export function AguaView({ userId, aguaLitrosPlano, metaPropriaMl, pesoKg }: Pro
           {doDia.map(r => {
             const I = iconeDo(r.recipiente)
             return (
-              <li key={r.id} className="app-card flex items-center gap-3 p-3">
+              <li key={r.id} className="app-card min-w-0 flex items-center gap-3 p-3">
                 <IconChip icon={I} color={CORES.agua} tint={CORES.aguaTint} size={44} />
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-foreground tabular-nums">{fmtMl(r.ml)} ml</p>
-                  <p className="text-[13px] text-muted-foreground">
+                  <p className="text-[13px] text-muted-foreground truncate">
                     {r.recipiente ?? 'Água'} · {selected === todayKey ? haQuanto(r.created_at, agora) : format(new Date(r.created_at), 'HH:mm')}
                   </p>
                 </div>
@@ -252,7 +256,7 @@ export function AguaView({ userId, aguaLitrosPlano, metaPropriaMl, pesoKg }: Pro
 
 /** Anel de progresso (SVG). Passa de 100% sem quebrar: o anel só fecha. */
 function Anel({ pct, carregando, children }: { pct: number; carregando: boolean; children: React.ReactNode }) {
-  const tam = 220, traco = 14, r = (tam - traco) / 2, circ = 2 * Math.PI * r
+  const tam = 208, traco = 14, r = (tam - traco) / 2, circ = 2 * Math.PI * r
   const prog = carregando ? 0 : Math.min(100, Math.max(0, pct))
   return (
     <div className="relative" style={{ width: tam, height: tam }} role="img" aria-label={`${pct}% da meta de água`}>

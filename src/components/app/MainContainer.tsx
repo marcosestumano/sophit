@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 
 // Rotas com layout "app" (cabeçalho rosa de ponta a ponta no celular)
-const APP_ROUTES = ['/dashboard', '/dashboard/treinos', '/dashboard/dieta', '/dashboard/cardio', '/dashboard/perfil']
+const APP_ROUTES = ['/dashboard', '/dashboard/treinos', '/dashboard/dieta', '/dashboard/cardio', '/dashboard/agua', '/dashboard/perfil']
 
 export function MainContainer({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
