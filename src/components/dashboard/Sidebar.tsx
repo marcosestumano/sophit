@@ -6,7 +6,7 @@ import { useState, useEffect, useRef } from 'react'
 import {
   LayoutDashboard, ClipboardList, Dumbbell, Users,
   BarChart3, Scale, ChevronLeft, ChevronRight,
-  Inbox, UserCircle, Camera, X, Utensils, HeartPulse, Droplet,
+  Inbox, UserCircle, Camera, X, Utensils, HeartPulse, Droplet, Apple,
 } from 'lucide-react'
 import { SophitLogo } from '@/components/SophitLogo'
 import type { Profile } from '@/types'
@@ -20,6 +20,7 @@ const userNavItems = [
   { href: '/dashboard/treinos', label: 'Meus Treinos', icon: Dumbbell },
   { href: '/dashboard/dieta', label: 'Dieta', icon: Utensils },
   { href: '/dashboard/cardio', label: 'Cardio', icon: HeartPulse },
+  { href: '/dashboard/alimentacao', label: 'Alimentação', icon: Apple },
   { href: '/dashboard/agua', label: 'Água', icon: Droplet },
   { href: '/dashboard/progresso', label: 'Meu Progresso', icon: Camera },
   { href: '/dashboard/perfil', label: 'Perfil', icon: UserCircle },

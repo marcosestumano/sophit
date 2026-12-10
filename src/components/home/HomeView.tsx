@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { Flame, Dumbbell, Utensils, HeartPulse, ArrowRight, Play, Check, Scale, Droplets, Info, RotateCw, Loader2, Moon } from 'lucide-react'
+import { Flame, Dumbbell, Utensils, HeartPulse, ArrowRight, Play, Check, Scale, Droplets, Apple, Info, RotateCw, Loader2, Moon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Sheet } from '@/components/app/Sheet'
 import { AppScreen, SectionTitle, ProgressBar, IconChip, CORES } from '@/components/app/AppShell'
@@ -15,6 +15,7 @@ import type { DietaPlano, DietaRefeicao, CardioPrescricao } from '@/types'
 import { cn } from '@/lib/utils'
 import { ConviteAvisos } from '@/components/home/ConviteAvisos'
 import { metaAgua, fmtL } from '@/lib/agua'
+import { metaKcal, fmtKcal } from '@/lib/alimentacao'
 
 type Tab = 'treino' | 'dieta' | 'cardio'
 
@@ -25,6 +26,8 @@ interface Props {
   descansos?: string[]
   /** Água registrada (ontem e hoje, filtrado pelo dia local aqui) e meta própria. null = tabela indisponível */
   agua?: { registros: { ml: number; data: string }[]; metaPropriaMl: number | null } | null
+  /** Calorias registradas (ontem e hoje) e meta própria. null = tabela indisponível */
+  alimentacao?: { registros: { kcal: number; data: string }[]; metaPropriaKcal: number | null } | null
   treinos: { id: string; titulo: string; lista_exercicios: any[] }[]
   progressoes: { treino_id: string; data_registro: string }[]
   plano: DietaPlano | null
@@ -256,6 +259,7 @@ export function HomeView(p: Props) {
       {falhas.has('progresso')
         ? <div className="app-card p-4 text-muted-foreground">Não foi possível carregar sua avaliação física.</div>
         : <ProgressoCard avaliacoes={p.avaliacoes} />}
+      <AlimentacaoCard alimentacao={p.alimentacao} planoKcal={p.plano?.meta_kcal ?? null} todayKey={todayKey} />
       <AguaCard agua={p.agua} aguaLitrosPlano={p.plano?.agua_litros ?? null} todayKey={todayKey} />
       {mostrarBarra && proxHoje && (
         <>
@@ -268,6 +272,26 @@ export function HomeView(p: Props) {
         </>
       )}
     </AppScreen>
+  )
+}
+
+/** Calorias de hoje: atalho para o registro de alimentação */
+function AlimentacaoCard({ alimentacao, planoKcal, todayKey }: { alimentacao: Props['alimentacao']; planoKcal: number | null; todayKey: string }) {
+  if (!alimentacao) return null
+  const meta = metaKcal(planoKcal, alimentacao.metaPropriaKcal)
+  const hoje = alimentacao.registros.filter(r => r.data === todayKey).reduce((s, r) => s + r.kcal, 0)
+  return (
+    <Link href="/dashboard/alimentacao" className="lift app-card mt-3 p-4 flex items-center gap-4">
+      <IconChip icon={Apple} color={CORES.dieta} tint={CORES.dietaTint} size={48} />
+      <div className="flex-1 min-w-0">
+        <p className="text-[28px] leading-[1.1] tracking-[-0.03em] text-foreground tabular-nums">
+          {fmtKcal(hoje)} <span className="text-base text-muted-foreground tracking-normal">de {fmtKcal(meta.kcal)} kcal</span>
+        </p>
+        <p className="text-xs font-medium text-muted-foreground">{hoje >= meta.kcal ? 'Meta de calorias atingida' : 'Alimentação hoje · toque para registrar'}</p>
+        <ProgressBar value={meta.kcal ? (hoje / meta.kcal) * 100 : 0} color={CORES.dieta} className="mt-2" />
+      </div>
+      <ArrowRight className="h-5 w-5 text-muted-foreground flex-shrink-0" strokeWidth={1.75} />
+    </Link>
   )
 }
 

@@ -36,6 +36,12 @@ export default async function DashboardPage() {
     supabase.from('agua_config').select('meta_ml').eq('user_id', user.id).maybeSingle(),
   ])
 
+  // Alimentação de hoje e meta própria (tabelas da migration 012; sem elas, o card some)
+  const [alimRes, alimCfgRes] = await Promise.all([
+    supabase.from('alimentacao_registros').select('kcal, data').eq('user_id', user.id).gte('data', format(subDays(new Date(), 1), 'yyyy-MM-dd')),
+    supabase.from('alimentacao_config').select('meta_kcal').eq('user_id', user.id).maybeSingle(),
+  ])
+
   const plano = planoRes.data?.[0] ?? null
   let refeicoes: any[] = []
   let checks: any[] = []
@@ -71,6 +77,10 @@ export default async function DashboardPage() {
       agua={aguaRes.error ? null : {
         registros: (aguaRes.data ?? []).map(r => ({ ml: Number(r.ml), data: String(r.data).slice(0, 10) })),
         metaPropriaMl: aguaCfgRes.data?.meta_ml ?? null,
+      }}
+      alimentacao={alimRes.error ? null : {
+        registros: (alimRes.data ?? []).map(r => ({ kcal: Number(r.kcal), data: String(r.data).slice(0, 10) })),
+        metaPropriaKcal: alimCfgRes.data?.meta_kcal ?? null,
       }}
       treinos={sortTreinos(planoDoAluno((treinosRes.data ?? []) as any[]).atuais)}
       progressoes={progressoes}
