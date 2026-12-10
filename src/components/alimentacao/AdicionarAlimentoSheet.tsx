@@ -7,6 +7,7 @@ import { Sheet, Field } from '@/components/app/Sheet'
 import { CORES } from '@/components/app/AppShell'
 import { nomeRefeicao, fmtKcal, fmtG, lerNumero, type RefeicaoId, type Macros } from '@/lib/alimentacao'
 import type { AlimentoBusca, AlimentoDetalhe, Porcao } from '@/lib/fatsecret'
+import { carregarTaco, buscarTaco, FONTE_TACO, type AlimentoTaco } from '@/lib/taco'
 import { cn } from '@/lib/utils'
 
 export interface RegistroAlimento extends Macros {
@@ -17,20 +18,23 @@ export interface RegistroAlimento extends Macros {
   marca: string | null
   porcao: string | null
   quantidade: number
-  origem: 'fatsecret' | 'manual'
+  origem: 'fatsecret' | 'manual' | 'taco'
   fatsecret_food_id: string | null
   fatsecret_serving_id: string | null
+  taco_id: number | null
   created_at: string
 }
 
 type NovoRegistro = Omit<RegistroAlimento, 'id' | 'created_at' | 'data' | 'refeicao'>
-type Modo = 'busca' | 'detalhe' | 'manual'
+type Modo = 'busca' | 'detalhe' | 'detalheTaco' | 'manual'
+type Fonte = 'taco' | 'fatsecret'
 
 interface Props {
   open: boolean
   refeicao: RefeicaoId
   data: string
   userId: string
+  /** FatSecret configurada no servidor (a TACO funciona sempre) */
   buscaAtiva: boolean
   baseEmIngles: boolean
   onClose: () => void
@@ -41,24 +45,28 @@ const r1 = (n: number) => Math.round(n * 10) / 10
 
 export function AdicionarAlimentoSheet({ open, refeicao, data, userId, buscaAtiva, baseEmIngles, onClose, onAdicionado }: Props) {
   const supabase = useMemo(() => createClient(), [])
-  const [modo, setModo] = useState<Modo>(buscaAtiva ? 'busca' : 'manual')
+  const [modo, setModo] = useState<Modo>('busca')
+  const [fonte, setFonte] = useState<Fonte>('taco')
   const [termo, setTermo] = useState('')
+  const [taco, setTaco] = useState<Awaited<ReturnType<typeof carregarTaco>> | null>(null)
   const [resultados, setResultados] = useState<AlimentoBusca[]>([])
   const [buscando, setBuscando] = useState(false)
   const [erroBusca, setErroBusca] = useState<string | null>(null)
   const [recentes, setRecentes] = useState<NovoRegistro[]>([])
   const [escolhido, setEscolhido] = useState<AlimentoBusca | null>(null)
+  const [escolhidoTaco, setEscolhidoTaco] = useState<AlimentoTaco | null>(null)
   const [salvando, setSalvando] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const ultimaBusca = useRef(0)
 
-  // Reinicia ao abrir e carrega os recentes (re-adicionar sem gastar consulta na FatSecret)
+  // Reinicia ao abrir, carrega a TACO e os recentes (re-adicionar sem buscar de novo)
   useEffect(() => {
     if (!open) return
-    setModo(buscaAtiva ? 'busca' : 'manual')
-    setTermo(''); setResultados([]); setErroBusca(null); setEscolhido(null); setErro(null)
+    setModo('busca'); setFonte('taco')
+    setTermo(''); setResultados([]); setErroBusca(null); setEscolhido(null); setEscolhidoTaco(null); setErro(null)
+    carregarTaco().then(setTaco).catch(() => setErroBusca('Não foi possível carregar a tabela de alimentos.'))
     supabase.from('alimentacao_registros')
-      .select('nome, marca, porcao, quantidade, kcal, proteina, carbo, gordura, origem, fatsecret_food_id, fatsecret_serving_id')
+      .select('*')
       .eq('user_id', userId).order('created_at', { ascending: false }).limit(60)
       .then(({ data: rs }) => {
         const vistos = new Set<string>()
@@ -67,16 +75,22 @@ export function AdicionarAlimentoSheet({ open, refeicao, data, userId, buscaAtiv
           const chave = `${r.nome}|${r.porcao}|${r.quantidade}`
           if (vistos.has(chave)) continue
           vistos.add(chave)
-          unicos.push({ ...r, quantidade: Number(r.quantidade), kcal: Number(r.kcal), proteina: Number(r.proteina), carbo: Number(r.carbo), gordura: Number(r.gordura) })
+          unicos.push({
+            nome: r.nome, marca: r.marca, porcao: r.porcao, origem: r.origem,
+            fatsecret_food_id: r.fatsecret_food_id ?? null, fatsecret_serving_id: r.fatsecret_serving_id ?? null, taco_id: r.taco_id ?? null,
+            quantidade: Number(r.quantidade), kcal: Number(r.kcal), proteina: Number(r.proteina), carbo: Number(r.carbo), gordura: Number(r.gordura),
+          })
           if (unicos.length >= 8) break
         }
         setRecentes(unicos)
       })
-  }, [open, buscaAtiva, supabase, userId])
+  }, [open, supabase, userId])
 
-  // Busca com espera de 400 ms após parar de digitar
+  const resultadosTaco = useMemo(() => (taco && fonte === 'taco' ? buscarTaco(taco, termo) : []), [taco, termo, fonte])
+
+  // FatSecret: busca com espera de 400 ms após parar de digitar
   useEffect(() => {
-    if (modo !== 'busca') return
+    if (modo !== 'busca' || fonte !== 'fatsecret') return
     const q = termo.trim()
     if (q.length < 2) { setResultados([]); setErroBusca(null); setBuscando(false); return }
     const id = ++ultimaBusca.current
@@ -95,33 +109,45 @@ export function AdicionarAlimentoSheet({ open, refeicao, data, userId, buscaAtiv
       }
     }, 400)
     return () => clearTimeout(t)
-  }, [termo, modo])
+  }, [termo, modo, fonte])
+
+  function trocarFonte(f: Fonte) {
+    setFonte(f); setErroBusca(null); setResultados([])
+    if (f === 'taco') { ultimaBusca.current++; setBuscando(false) }
+  }
 
   async function salvar(novo: NovoRegistro, chave: string) {
     setSalvando(chave)
     setErro(null)
-    const { data: row, error } = await supabase.from('alimentacao_registros')
-      .insert({ ...novo, user_id: userId, data, refeicao,
-        kcal: r1(novo.kcal), proteina: r1(novo.proteina), carbo: r1(novo.carbo), gordura: r1(novo.gordura) })
-      .select('*').single()
+    const linha: Record<string, unknown> = { ...novo, user_id: userId, data, refeicao,
+      kcal: r1(novo.kcal), proteina: r1(novo.proteina), carbo: r1(novo.carbo), gordura: r1(novo.gordura) }
+    // taco_id só existe depois da migration 013: não manda a coluna à toa
+    if (linha.taco_id == null) delete linha.taco_id
+    const { data: row, error } = await supabase.from('alimentacao_registros').insert(linha).select('*').single()
     setSalvando(null)
     if (error || !row) {
       console.error('Erro ao registrar alimento:', error)
-      setErro('Não foi possível registrar. Confira a conexão e tente de novo.')
+      setErro(error?.message?.match(/taco|origem_check/)
+        ? 'Para salvar alimentos da tabela brasileira, rode a migration 013_alimentacao_taco.sql no Supabase.'
+        : 'Não foi possível registrar. Confira a conexão e tente de novo.')
       return false
     }
-    onAdicionado({ ...(row as any), data: String(row.data).slice(0, 10), quantidade: Number(row.quantidade),
+    onAdicionado({ ...(row as any), data: String(row.data).slice(0, 10), quantidade: Number(row.quantidade), taco_id: (row as any).taco_id ?? null,
       kcal: Number(row.kcal), proteina: Number(row.proteina), carbo: Number(row.carbo), gordura: Number(row.gordura) })
     onClose()
     return true
   }
 
-  const titulo = modo === 'manual' ? 'Adicionar manualmente' : modo === 'detalhe' && escolhido ? escolhido.nome : `Adicionar em ${nomeRefeicao(refeicao)}`
+  const titulo = modo === 'manual' ? 'Adicionar manualmente'
+    : modo === 'detalhe' && escolhido ? escolhido.nome
+    : modo === 'detalheTaco' && escolhidoTaco ? escolhidoTaco.nome
+    : `Adicionar em ${nomeRefeicao(refeicao)}`
+  const q = termo.trim()
 
   return (
     <Sheet open={open} onClose={onClose} title={titulo}>
-      {modo !== 'busca' && buscaAtiva && (
-        <button type="button" onClick={() => { setModo('busca'); setEscolhido(null) }}
+      {modo !== 'busca' && (
+        <button type="button" onClick={() => { setModo('busca'); setEscolhido(null); setEscolhidoTaco(null) }}
           className="press -mt-1 mb-3 inline-flex items-center gap-1.5 h-11 text-sm font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> Voltar para a busca
         </button>
@@ -129,19 +155,31 @@ export function AdicionarAlimentoSheet({ open, refeicao, data, userId, buscaAtiv
 
       {modo === 'busca' && (
         <>
+          {buscaAtiva && (
+            <div className="grid grid-cols-2 gap-1 p-1 mb-3 rounded-full bg-muted" role="tablist" aria-label="Base de alimentos">
+              {([['taco', 'Tabela brasileira'], ['fatsecret', 'FatSecret']] as const).map(([f, rotulo]) => (
+                <button key={f} type="button" role="tab" aria-selected={fonte === f} onClick={() => trocarFonte(f)}
+                  className={cn('h-10 rounded-full text-sm font-medium transition-colors',
+                    fonte === f ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                  {rotulo}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-muted-foreground" strokeWidth={1.75} />
             <input className="input-base pl-10" type="search" autoFocus value={termo} enterKeyHint="search"
-              onChange={e => setTermo(e.target.value)} placeholder={baseEmIngles ? 'Busque um alimento (ex.: rice, eggs)' : 'Busque um alimento (ex.: arroz, ovo)'}
+              onChange={e => setTermo(e.target.value)}
+              placeholder={fonte === 'fatsecret' && baseEmIngles ? 'Busque em inglês (ex.: rice, eggs)' : 'Busque um alimento (ex.: arroz, feijão, ovo)'}
               aria-label="Buscar alimento" />
-            {buscando && <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-muted-foreground" />}
+            {(buscando || (fonte === 'taco' && !taco && !erroBusca)) && <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-muted-foreground" />}
           </div>
-          {baseEmIngles && (
-            <p className="text-[13px] text-muted-foreground mt-2">A base de alimentos está em inglês: busque por “rice”, “black beans”, “chicken breast”.</p>
+          {fonte === 'fatsecret' && baseEmIngles && (
+            <p className="text-[13px] text-muted-foreground mt-2">A FatSecret está em inglês: use para marcas e itens que não estão na tabela brasileira.</p>
           )}
           {erroBusca && <p role="alert" className="form-error">{erroBusca}</p>}
 
-          {termo.trim().length < 2 && recentes.length > 0 && (
+          {q.length < 1 && recentes.length > 0 && (
             <>
               <h3 className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground mt-5 mb-1">
                 <History className="h-4 w-4" strokeWidth={1.75} /> Recentes · toque para adicionar
@@ -169,7 +207,38 @@ export function AdicionarAlimentoSheet({ open, refeicao, data, userId, buscaAtiv
             </>
           )}
 
-          {resultados.length > 0 && (
+          {/* Tabela brasileira (TACO) */}
+          {fonte === 'taco' && resultadosTaco.length > 0 && (
+            <ul className="mt-3">
+              {resultadosTaco.map((a, i) => (
+                <li key={a.id} className={cn(i > 0 && 'border-t border-border')}>
+                  <button type="button" onClick={() => { setEscolhidoTaco(a); setModo('detalheTaco') }}
+                    className="press w-full flex items-center gap-3 py-3 text-left">
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-foreground">{a.nome}</span>
+                      <span className="block text-[13px] text-muted-foreground truncate tabular-nums">
+                        Por 100 g · P {fmtG(a.proteina)} · C {fmtG(a.carbo)} · G {fmtG(a.gordura)}
+                      </span>
+                    </span>
+                    <span className="tabular-nums text-foreground whitespace-nowrap">{fmtKcal(a.kcal)} kcal</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {fonte === 'taco' && taco && q.length >= 2 && resultadosTaco.length === 0 && (
+            <div className="mt-4">
+              <p className="text-muted-foreground">Nada na tabela brasileira para “{q}”.</p>
+              {buscaAtiva && (
+                <button type="button" onClick={() => trocarFonte('fatsecret')} className="link-rose min-h-[44px] text-sm font-medium">
+                  Procurar na FatSecret
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* FatSecret */}
+          {fonte === 'fatsecret' && resultados.length > 0 && (
             <ul className="mt-3">
               {resultados.map((a, i) => (
                 <li key={a.id} className={cn(i > 0 && 'border-t border-border')}>
@@ -183,15 +252,14 @@ export function AdicionarAlimentoSheet({ open, refeicao, data, userId, buscaAtiv
                         </span>
                       )}
                     </span>
-                    {a.resumo && <span className="tabular-nums text-foreground">{fmtKcal(a.resumo.kcal)} kcal</span>}
+                    {a.resumo && <span className="tabular-nums text-foreground whitespace-nowrap">{fmtKcal(a.resumo.kcal)} kcal</span>}
                   </button>
                 </li>
               ))}
             </ul>
           )}
-
-          {termo.trim().length >= 2 && !buscando && !erroBusca && resultados.length === 0 && (
-            <p className="text-muted-foreground mt-4">Nada encontrado para “{termo.trim()}”.</p>
+          {fonte === 'fatsecret' && q.length >= 2 && !buscando && !erroBusca && resultados.length === 0 && (
+            <p className="text-muted-foreground mt-4">Nada encontrado para “{q}”.</p>
           )}
 
           <button type="button" onClick={() => setModo('manual')}
@@ -202,7 +270,14 @@ export function AdicionarAlimentoSheet({ open, refeicao, data, userId, buscaAtiv
               <span className="block text-[13px] text-muted-foreground">Digite o nome, a porção e as calorias</span>
             </span>
           </button>
+          <p className="text-xs text-muted-foreground text-center mt-4">
+            {fonte === 'taco' ? `Fonte: ${FONTE_TACO}` : 'Powered by fatsecret'}
+          </p>
         </>
+      )}
+
+      {modo === 'detalheTaco' && escolhidoTaco && (
+        <DetalheTaco alimento={escolhidoTaco} salvando={salvando === 'taco'} onSalvar={n => salvar(n, 'taco')} />
       )}
 
       {modo === 'detalhe' && escolhido && (
@@ -215,6 +290,48 @@ export function AdicionarAlimentoSheet({ open, refeicao, data, userId, buscaAtiv
 
       {erro && <p role="alert" className="form-error">{erro}</p>}
     </Sheet>
+  )
+}
+
+/** Alimento da TACO: valores por 100 g, a pessoa digita quantos gramas comeu */
+function DetalheTaco({ alimento, salvando, onSalvar }: { alimento: AlimentoTaco; salvando: boolean; onSalvar: (n: NovoRegistro) => void }) {
+  const [gramas, setGramas] = useState('100')
+  const g = lerNumero(gramas)
+  const valido = Number.isFinite(g) && g > 0 && g <= 5000
+  const f = valido ? g / 100 : 0
+  const calc = { kcal: alimento.kcal * f, proteina: alimento.proteina * f, carbo: alimento.carbo * f, gordura: alimento.gordura * f }
+
+  return (
+    <>
+      <p className="text-muted-foreground -mt-1 mb-3">{alimento.categoria} · {fmtKcal(alimento.kcal)} kcal em 100 g</p>
+      <Field label="Quantidade (g)">
+        <input className="input-base" inputMode="decimal" autoFocus value={gramas}
+          onChange={e => setGramas(e.target.value.replace(/[^0-9.,]/g, ''))} />
+      </Field>
+      <div className="flex flex-wrap gap-2 mt-2">
+        {['30', '50', '100', '150', '200', '250'].map(v => <Chip key={v} on={gramas === v} onClick={() => setGramas(v)}>{v} g</Chip>)}
+      </div>
+      {gramas && !valido && <p className="form-error">Use um valor entre 1 e 5.000 g.</p>}
+
+      {valido && (
+        <div className="mt-5 rounded-2xl bg-muted/60 p-4">
+          <p className="text-[28px] leading-none tracking-[-0.03em] tabular-nums text-foreground">{fmtKcal(calc.kcal)} <span className="text-base text-muted-foreground tracking-normal">kcal</span></p>
+          <p className="text-sm text-muted-foreground mt-2 tabular-nums">
+            Proteína {fmtG(calc.proteina)} g · Carboidrato {fmtG(calc.carbo)} g · Gordura {fmtG(calc.gordura)} g
+          </p>
+        </div>
+      )}
+
+      <button type="button" disabled={!valido || salvando} className="btn-primary w-full h-12 mt-5"
+        onClick={() => onSalvar({
+          nome: alimento.nome, marca: null, porcao: `${fmtG(g)} g`, quantidade: 1, ...calc,
+          origem: 'taco', fatsecret_food_id: null, fatsecret_serving_id: null, taco_id: alimento.id,
+        })}>
+        {salvando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+        {valido ? `Adicionar · ${fmtKcal(calc.kcal)} kcal` : 'Adicionar'}
+      </button>
+      <p className="text-xs text-muted-foreground text-center mt-4">Fonte: {FONTE_TACO}</p>
+    </>
   )
 }
 
@@ -298,7 +415,7 @@ function Detalhe({ alimento, salvando, onSalvar }: { alimento: AlimentoBusca; sa
           porcao: emMetrica ? `${fmtG(n)} ${unidade}` : porcao.descricao,
           quantidade: emMetrica ? 1 : n,
           ...calc,
-          origem: 'fatsecret', fatsecret_food_id: det.id, fatsecret_serving_id: porcao.id,
+          origem: 'fatsecret', fatsecret_food_id: det.id, fatsecret_serving_id: porcao.id, taco_id: null,
         })}>
         {salvando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
         {calc && valido ? `Adicionar · ${fmtKcal(calc.kcal)} kcal` : 'Adicionar'}
@@ -337,7 +454,7 @@ function Manual({ salvando, onSalvar }: { salvando: boolean; onSalvar: (n: NovoR
         onClick={() => onSalvar({
           nome: f.nome.trim(), marca: null, porcao: f.porcao.trim() || null, quantidade: 1,
           kcal, proteina: num(f.proteina), carbo: num(f.carbo), gordura: num(f.gordura),
-          origem: 'manual', fatsecret_food_id: null, fatsecret_serving_id: null,
+          origem: 'manual', fatsecret_food_id: null, fatsecret_serving_id: null, taco_id: null,
         })}>
         {salvando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
         {valido ? `Adicionar · ${fmtKcal(kcal)} kcal` : 'Adicionar'}

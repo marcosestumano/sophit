@@ -204,11 +204,10 @@ export function AlimentacaoView({ userId, metasPlano, metaPropriaKcal, buscaAtiv
         </button>
       )}
 
-      {buscaAtiva && (
-        <p className="text-xs text-muted-foreground text-center mt-6">
-          Dados nutricionais <a href="https://www.fatsecret.com" target="_blank" rel="noopener noreferrer" className="underline">Powered by fatsecret</a>
-        </p>
-      )}
+      <p className="text-xs text-muted-foreground text-center mt-6">
+        Dados nutricionais: Tabela TACO (NEPA/UNICAMP)
+        {buscaAtiva && <> · <a href="https://www.fatsecret.com" target="_blank" rel="noopener noreferrer" className="underline">Powered by fatsecret</a></>}
+      </p>
 
       <AdicionarAlimentoSheet
         open={adicionarEm !== null}
