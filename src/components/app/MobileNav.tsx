@@ -55,7 +55,7 @@ export function MobileNav({ resumo }: { resumo: PrescricoesResumo }) {
       />
       <section
         className={cn(
-          'fixed inset-x-0 bottom-0 z-50 bg-card rounded-t-3xl px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+96px)] transition-transform duration-200 ease-out lg:hidden',
+          'fixed inset-x-0 bottom-0 z-50 bg-card rounded-t-3xl px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+100px)] transition-transform duration-200 ease-out lg:hidden',
           open ? 'translate-y-0' : 'translate-y-full'
         )}
         role="dialog"
@@ -83,12 +83,20 @@ export function MobileNav({ resumo }: { resumo: PrescricoesResumo }) {
         ))}
       </section>
 
-      <nav aria-label="Navegação principal" className="fixed inset-x-0 bottom-0 z-[55] border-t border-border bg-card pb-safe lg:hidden">
-        <div className="grid grid-cols-3 h-20 px-2 pb-2">
+      <nav
+        aria-label="Navegação principal"
+        className="fixed inset-x-0 bottom-0 z-[55] px-5 pb-[calc(env(safe-area-inset-bottom)+12px)] pointer-events-none lg:hidden"
+      >
+        <div className="pointer-events-auto mx-auto flex h-16 max-w-[340px] items-center justify-between gap-1 rounded-full bg-[#2c2325] p-2 shadow-[0_10px_30px_-12px_rgba(44,35,37,0.55)] ring-1 ring-white/5 dark:bg-[#3a3032] dark:ring-white/10">
           <NavItem href="/dashboard" label="Início" icon={Home} active={isHome && !open} />
-          <button onClick={() => setOpen(v => !v)} aria-expanded={open} className="flex flex-col items-center justify-center gap-1">
-            <Pill active={isPresc || open}><ClipboardList className="h-[22px] w-[22px]" strokeWidth={1.75} /></Pill>
-            <span className={cn('text-xs font-medium', isPresc || open ? 'text-foreground' : 'text-muted-foreground')}>Prescrições</span>
+          <button
+            onClick={() => setOpen(v => !v)}
+            aria-expanded={open}
+            aria-label="Prescrições"
+            className={itemClass(isPresc || open)}
+          >
+            <ClipboardList className="h-[22px] w-[22px] shrink-0" strokeWidth={1.75} />
+            <Label active={isPresc || open}>Prescrições</Label>
           </button>
           <NavItem href="/dashboard/perfil" label="Perfil" icon={UserCircle} active={isPerfil && !open} />
         </div>
@@ -97,10 +105,29 @@ export function MobileNav({ resumo }: { resumo: PrescricoesResumo }) {
   )
 }
 
-function Pill({ active, children }: { active: boolean; children: React.ReactNode }) {
+// Item da barra: inativo é só o ícone; o ativo vira uma pílula rosa que se
+// expande e mostra o nome. A largura anima junto com o rótulo.
+function itemClass(active: boolean) {
+  return cn(
+    'relative flex h-12 min-w-[48px] items-center justify-center rounded-full px-3.5',
+    'motion-safe:transition-[background-color,color,flex-grow] motion-safe:duration-200 ease-out',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d45f88] focus-visible:ring-offset-2 focus-visible:ring-offset-[#2c2325]',
+    'active:scale-[0.96]',
+    active
+      ? 'flex-[1.6] bg-[#e8799f] text-[#2c2325]'
+      : 'flex-1 text-[#f8f3f2]/60 hover:text-[#f8f3f2] hover:bg-white/5'
+  )
+}
+
+function Label({ active, children }: { active: boolean; children: React.ReactNode }) {
   return (
-    <span className={cn('flex items-center justify-center h-8 w-16 rounded-full transition-colors duration-150',
-      active ? 'bg-[rgba(232,121,159,0.18)] text-foreground' : 'text-muted-foreground')}>
+    <span
+      className={cn(
+        'overflow-hidden whitespace-nowrap text-[13px] font-medium',
+        'motion-safe:transition-[max-width,opacity,margin] motion-safe:duration-200 ease-out',
+        active ? 'ml-2 max-w-[110px] opacity-100' : 'ml-0 max-w-0 opacity-0'
+      )}
+    >
       {children}
     </span>
   )
@@ -108,9 +135,9 @@ function Pill({ active, children }: { active: boolean; children: React.ReactNode
 
 function NavItem({ href, label, icon: Icon, active }: { href: string; label: string; icon: any; active: boolean }) {
   return (
-    <Link href={href} aria-current={active ? 'page' : undefined} className="flex flex-col items-center justify-center gap-1">
-      <Pill active={active}><Icon className="h-[22px] w-[22px]" strokeWidth={1.75} /></Pill>
-      <span className={cn('text-xs font-medium', active ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
+    <Link href={href} aria-current={active ? 'page' : undefined} aria-label={label} className={itemClass(active)}>
+      <Icon className="h-[22px] w-[22px] shrink-0" strokeWidth={1.75} />
+      <Label active={active}>{label}</Label>
     </Link>
   )
 }
