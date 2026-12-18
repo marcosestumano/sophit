@@ -13,6 +13,11 @@ import type { Categoria } from '@/lib/sobrecarga'
 export type TipoBloco = 'preparo' | 'carga'
 
 export interface ExercicioForm {
+  /**
+   * Id fixo do exercício dentro do treino. Não muda quando o profissional renomeia,
+   * e é o que permite levar o histórico de cargas junto (ver renomeacoesExercicios).
+   */
+  ex_id?: string
   nome: string
   series: number
   reps: string
@@ -66,6 +71,10 @@ export function novoId(): string {
   return 'b' + Math.random().toString(36).slice(2, 10)
 }
 
+export function novoExId(): string {
+  return 'e' + Math.random().toString(36).slice(2, 10)
+}
+
 export function infoBloco(ex: Partial<ExercicioSalvo>): InfoBloco {
   if (ex.bloco_id) {
     return { id: ex.bloco_id, titulo: ex.bloco?.trim() || 'Bloco', tipo: ex.bloco_tipo === 'preparo' ? 'preparo' : 'carga' }
@@ -89,8 +98,8 @@ export function agruparBlocos<T extends Partial<ExercicioSalvo>>(lista: T[]) {
   return grupos
 }
 
-const limparExercicio = ({ nome, series, reps, carga, observacoes, categoria, conjugado, animacao }: ExercicioSalvo): ExercicioForm =>
-  ({ nome, series: Number(series) || 1, reps: reps ?? '', carga: carga ?? '', observacoes: observacoes ?? '', categoria: categoria ?? '', conjugado: conjugado ?? '', animacao: animacao ?? '' })
+const limparExercicio = ({ ex_id, nome, series, reps, carga, observacoes, categoria, conjugado, animacao }: ExercicioSalvo): ExercicioForm =>
+  ({ ex_id: ex_id || novoExId(), nome, series: Number(series) || 1, reps: reps ?? '', carga: carga ?? '', observacoes: observacoes ?? '', categoria: categoria ?? '', conjugado: conjugado ?? '', animacao: animacao ?? '' })
 
 /** Lista salva → blocos do formulário. */
 export function listaParaBlocos(lista: ExercicioSalvo[] | null | undefined): BlocoForm[] {
@@ -110,6 +119,8 @@ export function blocosParaLista(blocos: BlocoForm[]): ExercicioSalvo[] {
       const { categoria, conjugado, animacao, ...resto } = limparExercicio(e)
       return {
         ...resto,
+        // espaço sobrando no nome vira "outro exercício" na busca do histórico
+        nome: resto.nome.trim(),
         ...(b.tipo === 'carga' && categoria ? { categoria } : {}),
         // animação vazia (automática) não vai para o banco
         ...(b.tipo === 'carga' && animacao ? { animacao } : {}),
@@ -122,8 +133,8 @@ export function blocosParaLista(blocos: BlocoForm[]): ExercicioSalvo[] {
 
 export function novoExercicio(tipo: TipoBloco): ExercicioForm {
   return tipo === 'carga'
-    ? { nome: '', series: 3, reps: '10-12', carga: '', observacoes: '', categoria: '', animacao: '' }
-    : { nome: '', series: 2, reps: '30s', carga: '', observacoes: '', categoria: '', animacao: '' }
+    ? { ex_id: novoExId(), nome: '', series: 3, reps: '10-12', carga: '', observacoes: '', categoria: '', animacao: '' }
+    : { ex_id: novoExId(), nome: '', series: 2, reps: '30s', carga: '', observacoes: '', categoria: '', animacao: '' }
 }
 
 export function novoBloco(titulo: string, tipo: TipoBloco, comExercicio = true): BlocoForm {
@@ -132,6 +143,33 @@ export function novoBloco(titulo: string, tipo: TipoBloco, comExercicio = true):
 
 export function blocosPadrao(): BlocoForm[] {
   return [novoBloco('Mobilidade', 'preparo'), novoBloco('Treino', 'carga')]
+}
+
+/**
+ * Compara o treino antes e depois da edição (pelo ex_id) e devolve os exercícios renomeados.
+ * `de` é o nome exatamente como estava salvo (é o que está em progressao_exercicios / treino_checks).
+ * Fica de fora quando um exercício novo (ou que já tinha esse nome) passa a usar o nome antigo,
+ * porque aí não dá para saber de quem é cada registro.
+ */
+export function renomeacoesExercicios(antes: BlocoForm[], depois: BlocoForm[]): { de: string; para: string }[] {
+  const nomeAntigo = new Map<string, string>()
+  for (const b of antes) for (const e of b.exercicios) if (e.ex_id && e.nome) nomeAntigo.set(e.ex_id, e.nome)
+  const novos = depois.flatMap(b => b.exercicios)
+  const out: { de: string; para: string }[] = []
+  const usados = new Set<string>()
+  for (const e of novos) {
+    const de = e.ex_id ? nomeAntigo.get(e.ex_id) : undefined
+    const para = e.nome.trim()
+    if (!de || !para || de === para || usados.has(de)) continue
+    // Outro exercício passou a usar o nome antigo: se ele é novo (ou já tinha esse nome),
+    // não dá para saber de quem são os registros → não mexe. Troca A↔B entre existentes é ok.
+    const disputa = novos.some(o => o !== e && o.nome.trim() === de.trim() &&
+      (!o.ex_id || !nomeAntigo.has(o.ex_id) || nomeAntigo.get(o.ex_id) === de))
+    if (disputa) continue
+    usados.add(de)
+    out.push({ de, para })
+  }
+  return out
 }
 
 /** Chave do check diário de um exercício de preparo (treino_checks.secao guarda o id do bloco). */

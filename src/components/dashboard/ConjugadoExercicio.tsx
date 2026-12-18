@@ -83,7 +83,8 @@ export function ConjugadoExercicio({ id, letra, exercicios, treinoId, userId, nu
     let vivo = true
     setCarregando(true)
     createClient().from('progressao_exercicios').select('id, exercicio_nome, carga, series, reps, observacoes, data_registro')
-      .eq('user_id', userId).eq('treino_id', treinoId)
+      // Sem filtrar pelo treino: inclui o mesmo exercício nos treinos de meses anteriores
+      .eq('user_id', userId)
       .in('exercicio_nome', exercicios.map(e => e.nome))
       .order('data_registro', { ascending: false }).order('created_at', { ascending: false }).limit(60)
       .then(({ data }) => {

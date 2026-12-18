@@ -36,6 +36,7 @@ export function DeleteTreinoButton({ treinoId, titulo }: { treinoId: string; tit
           </div>
           <p className="text-sm text-muted-foreground mb-6">
             Tem certeza que deseja deletar o treino <span className="font-medium text-foreground">"{titulo}"</span>?
+            {' '}As cargas já registradas pelo aluno continuam na evolução anual e na sobrecarga.
           </p>
           <div className="flex gap-3">
             <button

@@ -46,7 +46,8 @@ export const SESSOES_PLATO = 3
 
 export interface RegistroSobrecarga {
   id?: string
-  treino_id: string
+  /** null quando o treino foi excluído (o histórico de cargas é mantido) */
+  treino_id: string | null
   exercicio_nome: string
   carga: number | string
   series: number | null

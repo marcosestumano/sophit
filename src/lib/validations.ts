@@ -88,6 +88,7 @@ export const avaliacaoSchema = z.object({
 })
 
 export const exercicioSchema = z.object({
+  ex_id: z.string().optional(),
   nome: z.string().min(2, 'Nome do exercício é obrigatório'),
   series: z.number({ invalid_type_error: 'Informe as séries' }).min(1).max(20),
   reps: z.string().min(1, 'Informe as repetições'),

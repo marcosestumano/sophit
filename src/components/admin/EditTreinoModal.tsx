@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { BlocosEditor } from '@/components/admin/BlocosEditor'
-import { blocosPadrao, blocosParaLista, listaParaBlocos, type ExercicioSalvo } from '@/lib/secoes'
+import { blocosPadrao, blocosParaLista, listaParaBlocos, renomeacoesExercicios, type BlocoForm, type ExercicioSalvo } from '@/lib/secoes'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { treinoSchema, type TreinoFormData } from '@/lib/validations'
 import { createClient } from '@/lib/supabase/client'
@@ -22,8 +22,43 @@ interface Treino {
 }
 interface Props { treino: Treino; onClose: () => void }
 
+type Supabase = ReturnType<typeof createClient>
+
+/**
+ * O histórico de cargas (progressao_exercicios) e os checks de preparo (treino_checks) ficam
+ * ligados ao exercício pelo NOME. Quando o profissional renomeia um exercício, os registros
+ * antigos precisam ir junto, senão somem da tela do aluno.
+ * Faz em duas etapas (antigo → temporário → novo) para trocas do tipo A↔B não misturarem registros.
+ */
+async function moverRegistros(
+  supabase: Supabase, userId: string, treinoId: string, renomes: { de: string; para: string }[],
+): Promise<string | null> {
+  const temp = (i: number) => `__renomeando__${treinoId}__${i}`
+  for (const etapa of [0, 1] as const) {
+    for (let i = 0; i < renomes.length; i++) {
+      const r = renomes[i]
+      const de = etapa === 0 ? r.de : temp(i)
+      const para = etapa === 0 ? temp(i) : r.para
+      const { error } = await supabase.from('progressao_exercicios')
+        .update({ exercicio_nome: para })
+        .eq('user_id', userId).eq('treino_id', treinoId).eq('exercicio_nome', de)
+      if (error) return error.message
+      // checks de preparo: falha aqui não apaga nada de carga, só registra no console
+      const { error: errCheck } = await supabase.from('treino_checks')
+        .update({ exercicio_nome: para })
+        .eq('user_id', userId).eq('treino_id', treinoId).eq('exercicio_nome', de)
+      if (errCheck) console.error('Erro ao renomear checks de preparo:', errCheck)
+    }
+  }
+  return null
+}
+
 export function EditTreinoModal({ treino, onClose }: Props) {
   const supabase = createClient()
+  // Blocos como estavam ao abrir (com ex_id): base para descobrir o que foi renomeado
+  const [blocosIniciais] = useState<BlocoForm[]>(() => (treino.lista_exercicios?.length
+    ? listaParaBlocos(treino.lista_exercicios)
+    : blocosPadrao()))
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -34,9 +69,7 @@ export function EditTreinoModal({ treino, onClose }: Props) {
       user_id: treino.user_id,
       titulo: treino.titulo,
       descricao: treino.descricao ?? '',
-      blocos: treino.lista_exercicios?.length
-        ? listaParaBlocos(treino.lista_exercicios)
-        : blocosPadrao(),
+      blocos: blocosIniciais,
       data_atribuicao: treino.data_atribuicao,
       mes_referencia: mesDoTreino(treino).slice(0, 7),
     },
@@ -52,13 +85,23 @@ export function EditTreinoModal({ treino, onClose }: Props) {
       data_atribuicao: data.data_atribuicao,
       mes_referencia: normalizaMes(data.mes_referencia),
     }).eq('id', treino.id)
-    setLoading(false)
     if (error) {
+      setLoading(false)
       setErro(error.message.includes('mes_referencia')
         ? 'A coluna "mes_referencia" não existe no banco. Rode a migration 004_treinos_mensais.sql no Supabase.'
         : `Não foi possível salvar: ${error.message}`)
       return
     }
+    const renomes = renomeacoesExercicios(blocosIniciais, data.blocos)
+    if (renomes.length) {
+      const erroMover = await moverRegistros(supabase, treino.user_id, treino.id, renomes)
+      if (erroMover) {
+        setLoading(false)
+        setErro(`O treino foi salvo, mas o histórico de cargas não acompanhou o novo nome: ${erroMover}. Tente salvar de novo.`)
+        return
+      }
+    }
+    setLoading(false)
     const mesNovo = normalizaMes(data.mes_referencia)
     if (treino.ativo && (!mesNovo || mesNovo <= mesKey())) {
       notificarTreino({ userId: treino.user_id, tipo: 'editado', titulo: data.titulo, treinoId: treino.id })

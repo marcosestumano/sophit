@@ -82,7 +82,8 @@ export function ProgressaoExercicio({ exercicio, treinoId, userId, index }: Prop
       .from('progressao_exercicios')
       .select('*')
       .eq('user_id', userId)
-      .eq('treino_id', treinoId)
+      // Sem filtrar pelo treino: o mesmo exercício em treinos de outros meses (cópia do plano
+      // mensal) ou em outro treino do aluno entra no histórico, para a carga seguir de onde parou.
       .eq('exercicio_nome', exercicio.nome)
       // Os 20 mais recentes (desc) e depois volta para ordem cronológica
       .order('data_registro', { ascending: false })
